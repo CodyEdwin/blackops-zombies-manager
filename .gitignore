@@ -1,0 +1,21 @@
+# Build outputs
+build/
+dist/
+*.o
+*.d
+*.a
+*.so
+*.dll
+*.exe
+*.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Local runtime state (never commit user credentials or logs)
+*.local
+config.local.ini

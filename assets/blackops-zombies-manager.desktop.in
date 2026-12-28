@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Black Ops Zombies Manager
+GenericName=Zombies Launcher
+Comment=Launch Call of Duty: Black Ops Zombies under Wine with an in-game mod menu
+Exec=@EXEC@
+Icon=blackops-zombies-manager
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=Call of Duty;Black Ops;Zombies;Wine;Mod;Launcher;
+StartupNotify=true
+StartupWMClass=zombies-manager

@@ -1,0 +1,554 @@
+/*
+ * overlay.cpp - In-game Dear ImGui overlay lifecycle and Present/Reset hooks.
+ *
+ * Initialisation is lazy: the first Present call after the vtable hook fires
+ * finds the game window, creates the ImGui context, loads config/hotkeys,
+ * subclasses the window procedure and registers the Win32 + DX9 backends.
+ * All ImGui calls happen on the render thread inside on_present().
+ */
+#include "overlay.hpp"
+
+#include "imgui.h"
+#include "imgui_impl_dx9.h"
+#include "imgui_impl_win32.h"
+
+#include "cheats.hpp"
+#include "config.hpp"
+#include "game_bridge.hpp"
+#include "hotkeys.hpp"
+#include "log.hpp"
+#include "mod_menu.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <memory>
+#include <string>
+
+/* imgui_impl_win32.h intentionally leaves this declaration commented out so
+ * it does not pull <windows.h> into every user. Copy it here (matching the
+ * C++ linkage used by imgui_impl_win32.cpp). */
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg,
+                                                             WPARAM wParam, LPARAM lParam);
+
+namespace overlay {
+
+namespace {
+
+struct AppState {
+    bool imgui_ready = false;
+    HWND hwnd = nullptr;
+    WNDPROC old_wndproc = nullptr;
+    bool show_menu = false;
+    bool cursor_released = false;
+
+    ZMConfig cfg;
+    HotkeyManager hotkeys;
+    GameBridge bridge;
+    std::unique_ptr<Cheats> cheats;
+    std::unique_ptr<ModMenu> menu;
+
+    /* Auto-map state (ZOMBIES_MANAGER_START_MAP from the launcher). */
+    std::string auto_map;
+    bool auto_done = false;
+    int auto_stage = 0;
+    DWORD auto_since = 0;
+};
+
+AppState g_app;
+
+/* ------------------------------------------------------------------------- */
+/* Window helpers                                                            */
+/* ------------------------------------------------------------------------- */
+
+bool title_looks_like_game(const wchar_t *title)
+{
+    if (title == nullptr || title[0] == L'\0') {
+        return false;
+    }
+    wchar_t lower[512];
+    size_t len = wcslen(title);
+    if (len >= sizeof(lower) / sizeof(lower[0])) {
+        len = sizeof(lower) / sizeof(lower[0]) - 1;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        lower[i] = (wchar_t)towlower(title[i]);
+    }
+    lower[len] = L'\0';
+    return wcsstr(lower, L"call of duty") != nullptr ||
+           wcsstr(lower, L"blackops") != nullptr ||
+           wcsstr(lower, L"black ops") != nullptr;
+}
+
+struct WindowSearch {
+    DWORD process_id;
+    HWND best;
+    LONG best_area;
+};
+
+BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM lparam)
+{
+    WindowSearch *search = reinterpret_cast<WindowSearch *>(lparam);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != search->process_id || !IsWindowVisible(hwnd)) {
+        return TRUE;
+    }
+    wchar_t title[512];
+    GetWindowTextW(hwnd, title, (int)(sizeof(title) / sizeof(title[0])));
+    RECT rect;
+    GetClientRect(hwnd, &rect);
+    LONG area = (rect.right - rect.left) * (rect.bottom - rect.top);
+    if (title_looks_like_game(title)) {
+        if (search->best == nullptr || area > search->best_area) {
+            search->best = hwnd;
+            search->best_area = area;
+        }
+    }
+    return TRUE;
+}
+
+HWND find_game_window(DWORD preferred_pid = 0)
+{
+    WindowSearch search;
+    search.process_id = preferred_pid != 0 ? preferred_pid : GetCurrentProcessId();
+    search.best = nullptr;
+    search.best_area = 0;
+    EnumWindows(enum_windows_cb, reinterpret_cast<LPARAM>(&search));
+    return search.best;
+}
+
+bool is_input_message(UINT msg)
+{
+    switch (msg) {
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_CHAR:
+    case WM_DEADCHAR:
+    case WM_SYSCHAR:
+    case WM_SYSDEADCHAR:
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+    case WM_XBUTTONDBLCLK:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+    case WM_INPUT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void on_hotkey(ZmActionId id);
+
+LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
+{
+    /* Hotkey capture gets first refusal on all input. */
+    if (g_app.hotkeys.capturing()) {
+        if (g_app.hotkeys.handle_capture_message(msg, wparam, lparam)) {
+            return 0;
+        }
+    }
+
+    /* Message-based hotkey dispatch: works on key-down regardless of whether
+     * GetAsyncKeyState polling catches the tap under Wine. */
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_XBUTTONDOWN ||
+        msg == WM_MBUTTONDOWN || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
+        bool is_repeat = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) &&
+                         ((lparam & (1 << 30)) != 0);
+        if (!is_repeat) {
+            int vk = 0;
+            if (msg == WM_XBUTTONDOWN) {
+                vk = (GET_XBUTTON_WPARAM(wparam) == XBUTTON1) ? VK_XBUTTON1 : VK_XBUTTON2;
+            } else if (msg == WM_MBUTTONDOWN) {
+                vk = VK_MBUTTON;
+            } else if (msg == WM_LBUTTONDOWN) {
+                vk = VK_LBUTTON;
+            } else if (msg == WM_RBUTTONDOWN) {
+                vk = VK_RBUTTON;
+            } else {
+                vk = (int)wparam;
+            }
+            bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+            bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            ZmActionId id = g_app.hotkeys.find_matching(vk, ctrl, alt, shift);
+            if (id != ZM_ACTION_COUNT) {
+                bool typing = g_app.show_menu && ImGui::GetCurrentContext() != nullptr &&
+                              ImGui::GetIO().WantTextInput;
+                if (!(typing && id != ZM_ACTION_TOGGLE_MENU)) {
+                    on_hotkey(id);
+                    return 0; /* consume the hotkey so the game does not also react */
+                }
+            }
+        }
+    }
+
+    if (g_app.show_menu && g_app.imgui_ready) {
+        if (msg == WM_SETCURSOR) {
+            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            return TRUE;
+        }
+        ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam);
+        if (is_input_message(msg)) {
+            return 0; /* capture input so the game does not react behind the menu */
+        }
+    }
+    return CallWindowProcW(g_app.old_wndproc, hwnd, msg, wparam, lparam);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Cursor / focus helpers                                                    */
+/* ------------------------------------------------------------------------- */
+
+void update_cursor(bool show)
+{
+    if (show) {
+        ClipCursor(nullptr);
+        if (!g_app.cursor_released) {
+            while (ShowCursor(TRUE) < 0) {
+                /* release all hides performed by the game */
+            }
+            g_app.cursor_released = true;
+        }
+    } else if (g_app.cursor_released) {
+        while (ShowCursor(FALSE) >= 0) {
+            /* restore hidden cursor state for fullscreen gameplay */
+        }
+        g_app.cursor_released = false;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Initialisation                                                            */
+/* ------------------------------------------------------------------------- */
+
+std::string wide_to_utf8(const wchar_t *wide)
+{
+    if (wide == nullptr || wide[0] == L'\0') {
+        return std::string();
+    }
+    int need = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+    if (need <= 0) {
+        return std::string();
+    }
+    std::string out((size_t)need, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, &out[0], need, nullptr, nullptr);
+    if (!out.empty() && out.back() == '\0') {
+        out.pop_back();
+    }
+    return out;
+}
+
+void load_fonts()
+{
+    ImGuiIO &io = ImGui::GetIO();
+
+    /* 1. Explicit font override from the environment (manager may set this). */
+    wchar_t env_font[2048];
+    DWORD env_len = GetEnvironmentVariableW(L"ZOMBIES_MANAGER_FONT", env_font,
+                                            (DWORD)(sizeof(env_font) / sizeof(env_font[0])));
+    if (env_len > 0 && env_len < sizeof(env_font) / sizeof(env_font[0])) {
+        std::string path = wide_to_utf8(env_font);
+        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+            io.Fonts->AddFontFromFileTTF(path.c_str(), 16.0f) != nullptr) {
+            ZM_LOG_INFO("Loaded configured font: %s", path.c_str());
+            return;
+        }
+    }
+
+    /* 2. Prefer JetBrains Mono Nerd Font from the Linux host (Wine Z: drive)
+     *    or from the prefix's Windows font folder. */
+    const char *jetbrains_paths[] = {
+        "Z:\\usr\\share\\fonts\\TTF\\JetBrainsMonoNerdFont-Regular.ttf",
+        "Z:\\usr\\share\\fonts\\truetype\\JetBrainsMonoNerdFont-Regular.ttf",
+        "C:\\windows\\Fonts\\JetBrainsMonoNerdFont-Regular.ttf",
+        "C:\\windows\\Fonts\\JetBrainsMonoNerdFontMono-Regular.ttf"
+    };
+    for (const char *path : jetbrains_paths) {
+        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
+            if (io.Fonts->AddFontFromFileTTF(path, 16.0f) != nullptr) {
+                ZM_LOG_INFO("Loaded font: %s", path);
+                return;
+            }
+        }
+    }
+
+    /* 3. Common Linux fallbacks by path. */
+    const char *linux_fonts[] = {
+        "Z:\\usr\\share\\fonts\\TTF\\DejaVuSans.ttf",
+        "Z:\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans.ttf",
+        "Z:\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Regular.ttf",
+        "Z:\\usr\\share\\fonts\\noto\\NotoSans-Regular.ttf"
+    };
+    for (const char *path : linux_fonts) {
+        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
+            if (io.Fonts->AddFontFromFileTTF(path, 16.0f) != nullptr) {
+                ZM_LOG_INFO("Loaded font: %s", path);
+                return;
+            }
+        }
+    }
+
+    /* 4. Windows fonts in the prefix. */
+    wchar_t windir[MAX_PATH];
+    if (GetWindowsDirectoryW(windir, MAX_PATH) > 0) {
+        const wchar_t *names[] = { L"Fonts\\segoeui.ttf", L"Fonts\\tahoma.ttf",
+                                   L"Fonts\\arial.ttf", L"Fonts\\verdana.ttf" };
+        for (const wchar_t *name : names) {
+            std::wstring full = std::wstring(windir) + L"\\" + name;
+            if (GetFileAttributesW(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                std::string narrow = wide_to_utf8(full.c_str());
+                if (io.Fonts->AddFontFromFileTTF(narrow.c_str(), 16.0f) != nullptr) {
+                    ZM_LOG_INFO("Loaded font: %s", narrow.c_str());
+                    return;
+                }
+            }
+        }
+    }
+
+    io.Fonts->AddFontDefault();
+    ZM_LOG_INFO("Using ImGui default font");
+}
+
+bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RECT *src, const RECT *dst,
+                        HWND present_window)
+{
+    (void)src;
+    (void)dst;
+    (void)present_window;
+    if (g_app.imgui_ready) {
+        return true;
+    }
+
+    HWND hwnd = nullptr;
+    if (override_window != nullptr && IsWindow(override_window)) {
+        hwnd = override_window;
+    }
+    if (hwnd == nullptr) {
+        D3DDEVICE_CREATION_PARAMETERS cp;
+        memset(&cp, 0, sizeof(cp));
+        if (SUCCEEDED(device->GetCreationParameters(&cp))) {
+            hwnd = cp.hFocusWindow;
+        }
+    }
+    if (hwnd == nullptr || !IsWindow(hwnd)) {
+        hwnd = find_game_window();
+    }
+    if (hwnd == nullptr || !IsWindow(hwnd)) {
+        static bool logged_waiting = false;
+        if (!logged_waiting) {
+            logged_waiting = true;
+            ZM_LOG_INFO("Overlay waiting for the Black Ops game window...");
+        }
+        return false; /* window not created yet; retry on next Present */
+    }
+    g_app.hwnd = hwnd;
+    ZM_LOG_INFO("Overlay using game window hwnd=%p", (void *)hwnd);
+
+    g_app.cfg.path = config_default_path();
+    bool cfg_loaded = config_load(g_app.cfg);
+
+    /* The launcher can force console access for direct map starts; without a
+     * console we cannot issue the `map <id>` command after the frontend loads. */
+    char env_force[16] = {};
+    DWORD force_len = GetEnvironmentVariableA("ZOMBIES_MANAGER_FORCE_CONSOLE",
+                                              env_force, (DWORD)sizeof(env_force));
+    if (force_len > 0 && strcmp(env_force, "1") == 0) {
+        g_app.cfg.console_enabled = true;
+    }
+    char env_map[256] = {};
+    DWORD map_len = GetEnvironmentVariableA("ZOMBIES_MANAGER_START_MAP",
+                                           env_map, (DWORD)sizeof(env_map));
+    if (map_len > 0 && map_len < sizeof(env_map)) {
+        g_app.auto_map = env_map;
+        g_app.auto_done = false;
+        g_app.auto_stage = 0;
+        g_app.auto_since = 0;
+    }
+    ZM_LOG_INFO("Config path: %s (loaded=%d) hwnd=%p auto_map='%s'",
+                g_app.cfg.path.c_str(), cfg_loaded ? 1 : 0, (void *)hwnd,
+                g_app.auto_map.c_str());
+
+    ImGui::CreateContext();
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr; /* do not write imgui.ini into the game directory */
+    io.LogFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    load_fonts();
+
+    if (!ImGui_ImplWin32_Init(hwnd)) {
+        ZM_LOG_ERROR("ImGui_ImplWin32_Init failed");
+        return false;
+    }
+    if (!ImGui_ImplDX9_Init(device)) {
+        ZM_LOG_ERROR("ImGui_ImplDX9_Init failed");
+        ImGui_ImplWin32_Shutdown();
+        return false;
+    }
+
+    g_app.hotkeys.init(&g_app.cfg);
+    g_app.bridge.init(&g_app.cfg, hwnd);
+    g_app.cheats = std::make_unique<Cheats>(&g_app.bridge);
+    g_app.menu = std::make_unique<ModMenu>(*g_app.cheats, g_app.hotkeys, g_app.cfg, g_app.bridge);
+    mod_menu_apply_style(g_app.cfg);
+
+    SetLastError(0);
+    LONG_PTR prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)&overlay_wndproc);
+    if (prev == 0 && GetLastError() != 0) {
+        ZM_LOG_WARN("SetWindowLongPtrW(GWLP_WNDPROC) failed: %lu", (unsigned long)GetLastError());
+    } else {
+        g_app.old_wndproc = reinterpret_cast<WNDPROC>(prev);
+        ZM_LOG_INFO("Subclassed game window WndProc (old=%p)", (void *)g_app.old_wndproc);
+    }
+
+    g_app.imgui_ready = true;
+    ZM_LOG_INFO("Overlay ready: ImGui %s; press Insert to open the mod menu", IMGUI_VERSION);
+    return true;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Auto map launch (drives the game menu through the console bridge)         */
+/* ------------------------------------------------------------------------- */
+
+void auto_start_tick()
+{
+    if (g_app.auto_map.empty() || g_app.auto_done) {
+        return;
+    }
+    DWORD now = GetTickCount();
+    switch (g_app.auto_stage) {
+    case 0:
+        g_app.auto_stage = 1;
+        g_app.auto_since = now;
+        ZM_LOG_INFO("Auto map '%s': waiting for the frontend to appear...",
+                    g_app.auto_map.c_str());
+        break;
+    case 1:
+        if (now - g_app.auto_since >= 7000) {
+            /* Dismiss the "Press Any Key" intro screen. */
+            g_app.bridge.send_key_tap(VK_SPACE);
+            g_app.auto_stage = 2;
+            g_app.auto_since = now;
+            ZM_LOG_INFO("Auto map: pressed Space to dismiss the intro screen");
+        }
+        break;
+    case 2:
+        if (now - g_app.auto_since >= 2500) {
+            /* Cbuf_AddText executes on the next engine frame without needing
+             * synthetic typing or console UI focus. */
+            ActionResult r = g_app.bridge.execute_console("map " + g_app.auto_map);
+            ZM_LOG_INFO("Auto map: console command %s (%s)",
+                        r.ok ? "submitted" : "failed", r.message.c_str());
+            g_app.auto_stage = 3;
+            g_app.auto_since = now;
+        }
+        break;
+    case 3:
+        if (now - g_app.auto_since >= 2000) {
+            g_app.auto_stage = 4;
+            g_app.auto_done = true;
+            ZM_LOG_INFO("Auto map request finished for '%s'", g_app.auto_map.c_str());
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Hotkey callback                                                           */
+/* ------------------------------------------------------------------------- */
+
+void on_hotkey(ZmActionId id)
+{
+    if (id == ZM_ACTION_TOGGLE_MENU) {
+        g_app.show_menu = !g_app.show_menu;
+        ZM_LOG_INFO("Mod menu %s", g_app.show_menu ? "opened" : "closed");
+        return;
+    }
+    if (g_app.show_menu && ImGui::GetCurrentContext() != nullptr &&
+        ImGui::GetIO().WantTextInput) {
+        /* Do not fire gameplay hotkeys while the user is typing in a menu field. */
+        return;
+    }
+    if (!g_app.cheats) {
+        return;
+    }
+    ActionResult result = g_app.cheats->execute_hotkey(id);
+    if (g_app.menu) {
+        g_app.menu->notify(result.message, !result.ok);
+    }
+}
+
+} /* namespace */
+
+void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
+                HWND override_window, const RGNDATA *dirty)
+{
+    (void)dirty;
+    if (device == nullptr) {
+        return;
+    }
+    if (!ensure_initialized(device, override_window, src, dst, nullptr)) {
+        return;
+    }
+
+    if (g_app.bridge.window() != g_app.hwnd) {
+        g_app.bridge.set_window(g_app.hwnd);
+    }
+
+    /* Hotkeys are dispatched from overlay_wndproc() on key-down messages;
+     * this is reliable under Wine even for very short synthetic taps. */
+    auto_start_tick();
+
+    if (g_app.show_menu) {
+        static bool logged_first_frame = false;
+        update_cursor(true);
+        ImGui_ImplDX9_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+        g_app.menu->draw(g_app.show_menu);
+        /* Render() finalises the frame and populates GetDrawData(). Calling
+         * EndFrame() alone would leave GetDrawData() null. */
+        ImGui::Render();
+        ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+        if (!logged_first_frame) {
+            logged_first_frame = true;
+            ZM_LOG_INFO("First overlay frame rendered successfully");
+        }
+    } else {
+        update_cursor(false);
+    }
+}
+
+void on_reset_before(IDirect3DDevice9 *device)
+{
+    (void)device;
+    if (g_app.imgui_ready) {
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+    }
+}
+
+void on_reset_after(IDirect3DDevice9 *device, HRESULT result)
+{
+    (void)device;
+    if (g_app.imgui_ready && SUCCEEDED(result)) {
+        ImGui_ImplDX9_CreateDeviceObjects();
+    }
+}
+
+} /* namespace overlay */

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-3-dev xxd \
+            gcc-mingw-w64-i686 g++-mingw-w64-i686 \
+            ttf-jetbrains-mono-nerd || true
+
+      - name: Build all artifacts
+        run: make all
+
+      - name: Run unit tests and CLI smoke checks
+        run: ./scripts/run-tests.sh
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackops-zombies-manager-binaries
+          path: |
+            build/bin/zombies-manager
+            build/bin/injector.exe
+            build/bin/zombies_modmenu.dll
+            build/bin/blackops-zombies-manager.svg

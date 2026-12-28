@@ -1,0 +1,222 @@
+# Architecture
+
+This document describes how the Black Ops Zombies Manager is put together and
+why each boundary exists. The design favors many small, testable modules over
+one large executable so that launcher logic, hotkey parsing and cheat actions
+can be verified without starting the game.
+
+## High-level diagram
+
+```
+┌──────────────────────────── Linux (host) ────────────────────────────┐
+│                                                                      │
+│  ┌──────────────────────┐        spawns         ┌──────────────────┐  │
+│  │  zombies-manager     │──────────────────────▶│  wine BlackOps   │  │
+│  │  GTK 3 app (C)       │                       │  (game process)  │  │
+│  │                      │        spawns         └────────┬─────────┘  │
+│  │  paths / config      │──────────────┐                 │            │
+│  │  maps / launch       │              ▼                 │            │
+│  │  process monitor     │      ┌──────────────────┐      │            │
+│  └──────────┬───────────┘      │  injector.exe    │      │            │
+│             │                  │  (Wine helper)   │      │            │
+│             │ shared INI       └────────┬─────────┘      │            │
+│             ▼                           │ LoadLibrary    │            │
+│  ~/.config/blackops-zombies-manager     ▼                ▼            │
+│  ├─ config.ini                  ┌──────────────────────────────────┐  │
+│  └─ ...                         │  zombies_modmenu.dll (in-process)│  │
+│                                 │  D3D9 Present + ImGui overlay    │  │
+│                                 │  hotkeys / cheat registry        │  │
+│                                 └──────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+## Components
+
+### 1. Manager (Linux, C, GTK 3)
+
+| Module | Responsibility |
+|--------|----------------|
+| `zm_paths.[ch]` | Resolve config/state/log paths, expand `~`, create directories, convert Linux paths to Wine `Z:\` paths, verify game paths. |
+| `zm_maps.[ch]` | Static registry of base Zombies maps plus known DLC maps; scans `zone/Common/*.ff` to mark installed maps; detects extra `zombie_*.ff` files. Pure data, no GTK. |
+| `zm_config.[ch]` | Small INI parser/writer with defaults: game directory, Wine prefix, Wine binary, last map, overlay injection flag, hotkey strings. Pure C + GLib. |
+| `zm_hotkeys.[ch]` | Shared hotkey descriptor table (defaults + display strings), lookup helpers and validation. Mirrors the table used by the overlay via `src/common/zm_actions.h`. |
+| `zm_launch.[ch]` | Builds argv arrays and environment for Wine launch: normal or direct `+devmap` map launch, developer-console options, overlay env vars; shell-quotes for CLI preview. Pure logic, unit-tested. |
+| `zm_process.[ch]` | Finds the running `BlackOps.exe` Linux PID by scanning `/proc`, checks liveness. |
+| `zm_launcher.c` | Orchestrates `g_spawn_async` for game and injector, polls process state, emits status strings. |
+| `zm_ui_*.[ch]` | GTK 3 window construction split by tab/section: header, map cards, options, settings, hotkey reference, about, status bar. |
+| `main.c` | CLI parsing (`--version`, `--help`, `--list-maps`, `--print-command`, `--no-gui`, `--config`), app startup and dispatch. |
+
+The GTK UI never talks to `/proc` or constructs command lines directly; it
+calls the core modules and the launcher. That keeps the core fully unit-testable
+with plain C tests.
+
+### 2. Injector (`injector.exe`, 32-bit Windows PE, C)
+
+Runs under the same Wine prefix as the game.
+
+1. Enumerates processes (Toolhelp32) and waits for `BlackOps.exe` if requested.
+2. Opens the process with `PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION |
+   PROCESS_VM_WRITE | PROCESS_VM_READ | PROCESS_QUERY_INFORMATION`.
+3. Allocates memory with `VirtualAllocEx`, writes the full DLL path (UTF-16),
+   starts `LoadLibraryW` through `CreateRemoteThread` and waits for it.
+4. Verifies the module appears in the target's module list using
+   `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE)`.
+5. Returns structured exit codes (`0` success, `2` process not found, `3` open
+   failed, `4` allocation/write/thread failed, `5` verification failed) and
+   logs human-readable steps to stdout/stderr. The manager captures those logs.
+
+Injection is intentionally a separate process so the GTK app remains a normal
+native Linux binary and the Windows-specific code stays in one small C module.
+
+### 3. Mod menu DLL (`zombies_modmenu.dll`, 32-bit, C++ + Dear ImGui)
+
+| Module | Responsibility |
+|--------|----------------|
+| `dllmain.cpp` | `DllMain` entry, one-time initialisation, version export, teardown. |
+| `log.[ch]pp` | Thread-safe file logger (`ZOMBIES_MANAGER_LOG` or `%TEMP%` fallback) and debug output. |
+| `config.[ch]pp` | Same INI format as the launcher; loads/saves hotkeys and overlay settings. |
+| `hotkeys.[ch]pp` | Key-name parser/formatter, default assignments, action dispatch, capture-friendly string format. |
+| `memory.[ch]pp` | Module base lookup, safe read/write, page protection changes, byte-pattern scanner, PE section helpers. |
+| `game_bridge.[ch]pp` | Console submission via pattern-resolved `Cbuf_AddText`; verified-profile memory reads/writes; feature availability. |
+| `cheats.[ch]pp` | Modular registry of actions grouped by category; each entry has id, label, description, default hotkey, type and handler. |
+| `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling and cursor management. |
+| `mod_menu.[ch]pp` | UI layout for every tab, widgets for toggles/scalars/combos, hotkey search/filter, notifications/toasts. |
+| `hooks.[ch]pp` | IAT `Direct3DCreate9` hook, `IDirect3D9::CreateDevice` wrapper, device/swap-chain Present/Reset vtable patches. |
+
+#### D3D9 hook strategy
+
+1. `DLL_PROCESS_ATTACH` starts a background worker thread so `DllMain` never
+   blocks on D3D or waits on the loader lock.
+2. The worker patches the `Direct3DCreate9` entry in `BlackOps.exe`'s import
+   address table (IAT). The injector runs immediately after `BlackOps.exe`
+   appears, before the game calls D3D9.
+3. Our `Direct3DCreate9` wrapper calls the real export, copies the returned
+   `IDirect3D9` object's vtable and replaces its `CreateDevice` entry (index
+   16). The object's vtable pointer is redirected to our copy.
+4. When the game creates its device, the hook patches that device's vtable
+   entries `Reset` (16) and `Present` (17) plus the default swap chain's
+   `Present` (index 3). Black Ops presents through
+   `IDirect3DSwapChain9::Present`, which drives the overlay. No throwaway D3D
+   device is created, so there is no race with the game's own D3D startup.
+5. On the swap-chain `Present` hook, when the menu is visible, the overlay
+   runs `ImGui_ImplDX9_NewFrame`, `ImGui_ImplWin32_NewFrame`, `NewFrame`,
+   draws the menu, calls `ImGui::Render()` (which populates `GetDrawData()`)
+   and `ImGui_ImplDX9_RenderDrawData`, then calls the original Present.
+6. On `Reset`, ImGui's DX9 device objects are invalidated and recreated around
+   the original call, so resolution changes do not crash the overlay.
+7. Hotkeys are dispatched from the subclassed WndProc on `WM_KEYDOWN` and
+   mouse-button messages. Capture mode gets first refusal on all input;
+   while the menu is open input is consumed before reaching the game.
+
+#### Cheat/action model
+
+Every feature is an entry in one registry (`CheatAction`):
+
+```cpp
+struct CheatAction {
+    ZmActionId id;              // stable id shared with the manager docs
+    const char *category;       // "Player", "Weapons", ...
+    const char *label;          // menu label
+    const char *description;    // tooltip / hotkey reference
+    ActionKind kind;            // Toggle, Command, Number, Choice, ...
+    const char *default_key;    // default hotkey (from shared header)
+    ActionHandler handler;      // function pointer
+};
+```
+
+The UI and hotkey dispatcher both iterate the registry, so adding a feature
+means adding one entry and one handler. Console-backed actions call
+`game_bridge::execute_command("...")`; memory-backed actions use
+`memory::write`/`read` with offsets and validation. Each action reports a
+status string (`OK`, `Unavailable: reason`, etc.) shown as a toast and in the
+status line.
+
+### 4. Shared contract (`src/common/zm_actions.h`)
+
+Plain C/C++-compatible header containing:
+
+- App version and config format version.
+- `ZmActionId` enum and `ZmHotkeyDefault` table (id, config key, default key,
+  human label, description).
+- Default config filenames and environment variable names
+  (`ZOMBIES_MANAGER_CONFIG`, `ZOMBIES_MANAGER_LOG`, `ZOMBIES_MANAGER_DLL`).
+
+Both programs include the same header so default hotkeys and config keys never
+drift apart. The manager only renders the reference; the overlay is the source
+of truth for live hotkey values in `config.ini`.
+
+## Launch flow
+
+1. Manager loads `config.ini` (creating defaults if absent).
+2. User picks a map card and options (inject overlay, fullscreen override,
+   developer console).
+3. Manager ensures directories exist and applies Wine compatibility fixes:
+   - removes the stale `__BlackOps` crash marker so the modal safe-mode prompt
+     does not block unattended launches;
+   - writes `monkeytoy=0` for developer console access;
+   - writes `r_dof_enable=0`, `r_blur_allowed=0`, `r_motionblur_enable=0` so
+     aiming down sights does not blur the whole screen under wined3d.
+4. Manager spawns the game with:
+   - `WINEPREFIX=<prefix>`, working directory = game directory
+   - `WINEDLLOVERRIDES` with `native,builtin` for XACT/XAudio2/X3DAudio/XAPOFX
+     so native DirectX sound DLLs are used and weapon effects are audible
+   - argv: `wine BlackOps.exe +set r_fullscreen <0|1> [+set monkeytoy 0]`
+   - for direct map starts: `ZOMBIES_MANAGER_START_MAP=<map id>` and
+     `ZOMBIES_MANAGER_FORCE_CONSOLE=1` (plus `+set monkeytoy 0`). The overlay
+     dismisses the intro, then submits `map <id>` through the verified
+     `Cbuf_AddText` console bridge once the frontend is ready (Black Ops
+     ignores `+map`/`+devmap` command-line arguments when the frontend has not
+     initialised yet).
+5. If overlay injection is enabled, manager spawns `wine injector.exe --wait 60
+   --dll <path> --process BlackOps.exe`, inheriting the same prefix and the
+   `ZOMBIES_MANAGER_*` environment variables (Wine `Z:\...` paths). The
+   injector runs immediately after `BlackOps.exe` appears so the IAT hook is
+   installed before direct D3D9 initialization.
+6. Manager polls `/proc` for `BlackOps.exe` and displays "running / not
+   running", PID and last injector output. The overlay logs to
+   `~/.local/state/blackops-zombies-manager/logs/modmenu.log`; the injector
+   logs to `injector.log`.
+
+## Configuration
+
+`~/.config/blackops-zombies-manager/config.ini`
+
+```ini
+[general]
+game_dir=/home/reich/.wine/drive_c/Program Files (x86)/Activision/Call of Duty - Black Ops
+wine_prefix=/home/reich/.wine
+wine_binary=wine
+last_map=zombie_theater
+inject_overlay=1
+fullscreen=1
+enable_console=1
+theme=midnight
+
+[hotkeys]
+toggle_menu=Insert
+god_mode=F1
+noclip=F2
+add_points=F3
+...
+```
+
+Parsing is line-based, tolerant of spaces and `#`/`;` comments, and always
+falls back to defaults for missing keys. Values containing spaces (game paths)
+are stored raw after `=`.
+
+## Error handling and logging
+
+- Manager errors are presented in the status area and logged to
+  `~/.local/state/blackops-zombies-manager/logs/manager.log`.
+- Injector prints numbered steps and returns distinct exit codes.
+- Overlay logs `[init]`, `[hook]`, `[config]`, `[cheat]`, `[error]` lines.
+- No module aborts the game process on a recoverable failure; an unavailable
+  cheat reports status instead of crashing.
+
+## Security / scope
+
+- Solo/offline only. No networking code, no anti-cheat interaction.
+- No modification of game executables; only an optional user config text file
+  (`monkeytoy` console toggle) and the in-memory overlay.
+- External commands are never executed through a shell from the manager; argv
+  arrays are passed directly to `g_spawn_async`.

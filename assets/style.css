@@ -1,0 +1,533 @@
+/*
+ * Black Ops Zombies Manager - GTK 3 stylesheet
+ * Embedded into the binary at build time by the Makefile (xxd) so the app
+ * looks identical in the build tree and after installation.
+ *
+ * Palette:
+ *   background     #0b0f12   panels       #11191e
+ *   borders        #1e2d35   primary text #eef5f2
+ *   muted text     #8ea2aa   accent green #9dff5c
+ *   amber accent   #ffbf5e   danger       #ff7b6b
+ */
+@define-color theme_selected_bg_color #9dff5c;
+@define-color theme_selected_fg_color #081006;
+@define-color accent_color #9dff5c;
+@define-color accent_bg_color #9dff5c;
+@define-color accent_fg_color #081006;
+
+* {
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "DejaVu Sans Mono", monospace;
+}
+
+window,
+.app-root {
+  background-color: #0b0f12;
+  color: #e8efec;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  background-image: linear-gradient(to right, #0e1519, #0b1114);
+  border-bottom: 1px solid #1c282f;
+  padding: 14px 22px;
+}
+
+.app-logo {
+  background-color: #13231a;
+  border: 1px solid #2b4a35;
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.app-title {
+  font-size: 21px;
+  font-weight: 800;
+  color: #f4f8f6;
+}
+
+.app-subtitle {
+  font-size: 10px;
+  font-weight: 700;
+  color: #7f969f;
+}
+
+.version-chip {
+  background-color: #131d22;
+  border: 1px solid #22333b;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8ea2aa;
+}
+
+.status-pill {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.status-pill-offline {
+  background-color: #231819;
+  border: 1px solid #4a2a2a;
+  color: #ff9a86;
+}
+
+.status-pill-running {
+  background-color: #122419;
+  border: 1px solid #2d5a3a;
+  color: #a8ff72;
+}
+
+.status-pill-busy {
+  background-color: #2a2311;
+  border: 1px solid #5c4a20;
+  color: #ffd074;
+}
+
+/* ---------- sidebar ---------- */
+.sidebar {
+  background-color: #0d1317;
+  border-right: 1px solid #1b272e;
+  padding: 18px 10px;
+}
+
+.nav-button {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: #97abb3;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+.nav-button:hover {
+  background-color: #151f25;
+  color: #e8f2ef;
+}
+
+.nav-button.active {
+  background-color: #14251b;
+  border-color: #2b4d36;
+  color: #b4ff7b;
+}
+
+.nav-section {
+  font-size: 9px;
+  font-weight: 800;
+  color: #586c74;
+  padding: 12px 14px 4px 14px;
+}
+
+/* ---------- generic layout ---------- */
+.page {
+  padding: 24px 28px 28px 28px;
+}
+
+.page-title {
+  font-size: 24px;
+  font-weight: 800;
+  color: #f5f9f7;
+}
+
+.page-subtitle {
+  font-size: 12px;
+  color: #8ea2aa;
+}
+
+.section-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #9db1b8;
+  padding-bottom: 4px;
+}
+
+.section-rule {
+  background-color: #1d2b33;
+  min-height: 1px;
+}
+
+.panel {
+  background-color: #10181c;
+  border: 1px solid #1d2b33;
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.panel-quiet {
+  background-color: #0d1418;
+  border: 1px solid #18242b;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.label {
+  color: #e8efec;
+}
+
+.muted {
+  color: #82979f;
+  font-size: 12px;
+}
+
+.tiny {
+  color: #6e838b;
+  font-size: 10px;
+}
+
+.mono {
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11px;
+  color: #a9c0c8;
+}
+
+.field-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #a6bbc2;
+}
+
+/* ---------- buttons ---------- */
+.primary-button {
+  background-color: #9dff5c;
+  background-image: none;
+  border: 1px solid #9dff5c;
+  border-radius: 9px;
+  padding: 8px 16px;
+  color: #081006;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.primary-button:hover {
+  background-color: #b6ff86;
+  border-color: #b6ff86;
+}
+
+.primary-button:active {
+  background-color: #84e04b;
+}
+
+.primary-button:disabled {
+  background-color: #1d2a22;
+  border-color: #24362b;
+  color: #64766a;
+}
+
+.secondary-button {
+  background-color: #17232a;
+  background-image: none;
+  border: 1px solid #2b3e48;
+  border-radius: 9px;
+  padding: 8px 14px;
+  color: #d8e5e8;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.secondary-button:hover {
+  background-color: #1f2f38;
+  border-color: #3f5864;
+  color: #eff7f5;
+}
+
+.danger-button {
+  background-color: #2a1718;
+  background-image: none;
+  border: 1px solid #5a2d2d;
+  border-radius: 9px;
+  padding: 8px 14px;
+  color: #ff9b8b;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.danger-button:hover {
+  background-color: #3b1f20;
+  border-color: #7a3c3c;
+}
+
+.link-button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  padding: 2px 0;
+  color: #9dff5c;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+/* ---------- map cards ---------- */
+.map-card {
+  background-color: #10191e;
+  border: 1px solid #1e2e36;
+  border-radius: 14px;
+  padding: 0;
+}
+
+.map-card:hover {
+  border-color: #2f4a3a;
+  background-color: #121e23;
+}
+
+.map-card-last {
+  border-color: #355f42;
+}
+
+.map-accent-base {
+  background-color: #9dff5c;
+  border-radius: 14px 0 0 14px;
+}
+
+.map-accent-dlc {
+  background-color: #ffbf5e;
+  border-radius: 14px 0 0 14px;
+}
+
+.map-accent-missing {
+  background-color: #3a474e;
+  border-radius: 14px 0 0 14px;
+}
+
+.map-body {
+  padding: 14px 16px 14px 14px;
+}
+
+.map-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: #f4f8f6;
+}
+
+.map-desc {
+  font-size: 12px;
+  color: #93a8af;
+}
+
+.map-meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: #738991;
+}
+
+.pill {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.pill-base {
+  background-color: #173322;
+  color: #a8ff74;
+}
+
+.pill-dlc {
+  background-color: #34280f;
+  color: #ffcb73;
+}
+
+.pill-installed {
+  background-color: #12313b;
+  color: #7fe8ff;
+}
+
+.pill-missing {
+  background-color: #2a1a1a;
+  color: #ff9282;
+}
+
+.pill-last {
+  background-color: #24203a;
+  color: #c1b5ff;
+}
+
+/* ---------- settings / entries / switches ---------- */
+entry {
+  background-color: #0b1216;
+  background-image: none;
+  border: 1px solid #22343d;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #e6efec;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+entry:focus {
+  border-color: #9dff5c;
+}
+
+switch {
+  background-color: #1c2a32;
+  border: 1px solid #2a3d47;
+  border-radius: 999px;
+  min-width: 42px;
+  min-height: 22px;
+}
+
+switch:checked {
+  background-color: #4c8f2f;
+  border-color: #69b847;
+}
+
+switch slider {
+  background-color: #e9f3ef;
+  border-radius: 999px;
+  min-width: 18px;
+  min-height: 18px;
+  margin: 1px;
+}
+
+scale trough {
+  background-color: #1b2931;
+  border-radius: 999px;
+  min-height: 5px;
+}
+
+scale highlight {
+  background-color: #9dff5c;
+  border-radius: 999px;
+}
+
+scale slider {
+  background-color: #e9f3ef;
+  border-radius: 999px;
+  min-width: 14px;
+  min-height: 14px;
+}
+
+combobox button {
+  background-color: #17232a;
+  background-image: none;
+  border: 1px solid #2b3e48;
+  border-radius: 8px;
+  color: #dce8eb;
+  padding: 6px 10px;
+  box-shadow: none;
+}
+
+/* ---------- hotkey table ---------- */
+.hotkey-row {
+  background-color: #0e161a;
+  border: 1px solid #1a282f;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.keycap {
+  background-color: #17242b;
+  border: 1px solid #334953;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #d7e7eb;
+}
+
+.keycap-default {
+  background-color: #111a1f;
+  color: #8399a1;
+}
+
+/* ---------- about ---------- */
+.about-hero {
+  background-image: linear-gradient(to bottom right, #11221a, #0d1519);
+  border: 1px solid #294a35;
+  border-radius: 16px;
+  padding: 22px;
+}
+
+.about-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #f5faf7;
+}
+
+.about-tagline {
+  font-size: 12px;
+  color: #9bb0b7;
+}
+
+.feature-dot {
+  color: #9dff5c;
+  font-size: 12px;
+}
+
+.disclaimer {
+  background-color: #1d1810;
+  border: 1px solid #4d3c1e;
+  border-radius: 10px;
+  padding: 12px;
+  color: #dcc28d;
+  font-size: 11px;
+}
+
+/* ---------- status bar ---------- */
+.status-bar {
+  background-color: #090e11;
+  border-top: 1px solid #1b272e;
+  padding: 7px 16px;
+}
+
+.status-text {
+  font-size: 11px;
+  color: #9db1b8;
+}
+
+.status-text-error {
+  color: #ff9585;
+}
+
+.status-text-ok {
+  color: #a8ff74;
+}
+
+/* ---------- scrollbars ---------- */
+scrollbar {
+  background-color: transparent;
+  border: none;
+}
+
+scrollbar slider {
+  background-color: #263841;
+  border-radius: 5px;
+  min-width: 6px;
+  min-height: 6px;
+}
+
+scrollbar slider:hover {
+  background-color: #39515d;
+}
+
+/* ---------- dialogs ---------- */
+messagedialog {
+  background-color: #10181c;
+}
+
+messagedialog .titlebar {
+  background-color: #0d1418;
+  border-bottom: 1px solid #1d2b33;
+}
+
+tooltip {
+  background-color: #121c21;
+  border: 1px solid #2a3e48;
+  border-radius: 6px;
+  color: #e8f1ee;
+}

@@ -1,0 +1,65 @@
+/*
+ * zm_config.h - INI configuration shared by the manager and the overlay.
+ *
+ * The same file (~/.config/blackops-zombies-manager/config.ini) is read by the
+ * GTK launcher and the injected DLL. The manager owns launch options and the
+ * default reference; the overlay writes live hotkey changes back immediately.
+ */
+#ifndef ZM_CONFIG_H
+#define ZM_CONFIG_H
+
+#include <glib.h>
+#include "zm_actions.h"
+
+typedef struct ZmConfig {
+    /* [general] */
+    char    *game_dir;        /* absolute Linux path to game directory */
+    char    *wine_prefix;     /* WINEPREFIX path */
+    char    *wine_binary;     /* "wine" or absolute path */
+    char    *last_map;        /* map id for quick launch / restore selection */
+    gboolean inject_overlay;  /* launch injector after starting game */
+    gboolean fullscreen;      /* pass +set r_fullscreen */
+    gboolean enable_console;  /* enable developer console (monkeytoy=0) */
+    char    *theme;           /* overlay accent preset: midnight/emerald/amber */
+
+    /* [overlay] (edited in the in-game Settings tab, visible in manager) */
+    double   overlay_scale;   /* 0.75 .. 1.75 */
+    double   overlay_opacity; /* 0.50 .. 1.00 */
+    gboolean show_fps;        /* overlay FPS counter */
+
+    /* [hotkeys], one string per ZmActionId. Never NULL. */
+    char    *hotkeys[ZM_ACTION_COUNT];
+} ZmConfig;
+
+/* Allocate a config populated with defaults. Free with zm_config_free(). */
+ZmConfig *zm_config_new(void);
+void      zm_config_free(ZmConfig *cfg);
+
+/* Reset all fields (including hotkeys) to defaults. */
+void zm_config_set_defaults(ZmConfig *cfg);
+
+/* Parse INI text into cfg. Unknown keys/sections are ignored. Missing keys
+ * keep their current/default values. Returns FALSE only for invalid args. */
+gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error);
+
+/* Serialize the full config to newly allocated INI text. */
+char *zm_config_to_string(const ZmConfig *cfg);
+
+/* Load from path. A missing file is not an error: defaults stay in place.
+ * Returns FALSE only if the file exists but cannot be read or parsed. */
+gboolean zm_config_load(ZmConfig *cfg, const char *path, GError **error);
+
+/* Write the config atomically-ish (g_file_set_contents creates parent dirs
+ * via zm_paths_ensure_dir first). Returns FALSE and sets error on failure. */
+gboolean zm_config_save(const ZmConfig *cfg, const char *path, GError **error);
+
+/* Hotkey accessors. zm_config_set_hotkey duplicates key; an empty/NULL key
+ * resets to the shared default for that action. */
+const char *zm_config_get_hotkey(const ZmConfig *cfg, ZmActionId id);
+void zm_config_set_hotkey(ZmConfig *cfg, ZmActionId id, const char *key);
+void zm_config_reset_hotkeys(ZmConfig *cfg);
+
+/* Parse a boolean-ish INI value ("1/0", "true/false", "yes/no", "on/off"). */
+gboolean zm_config_parse_bool(const char *value, gboolean fallback);
+
+#endif /* ZM_CONFIG_H */

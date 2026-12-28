@@ -1,0 +1,68 @@
+/*
+ * game_bridge.hpp - Bridge between overlay features and the game engine.
+ *
+ * Console-backed operations call the engine's Cbuf_AddText function directly
+ * (resolved by byte-pattern scan, verified against the tested BlackOps.exe
+ * build). Memory-backed operations resolve verified pointer paths from
+ * signatures.hpp; when a path is not verified they return an explicit error
+ * instead of touching memory blindly.
+ */
+#ifndef ZM_GAME_BRIDGE_HPP
+#define ZM_GAME_BRIDGE_HPP
+
+#include <windows.h>
+#include <cstdint>
+#include <string>
+
+#include "config.hpp"
+#include "signatures.hpp"
+
+struct ActionResult {
+    bool ok = false;
+    std::string message;
+};
+
+class GameBridge {
+public:
+    void init(ZMConfig *cfg, HWND hwnd);
+    void set_window(HWND hwnd);
+    HWND window() const { return hwnd_; }
+
+    /* Submit a console command to the engine command buffer. Ensures
+     * sv_cheats 1 is submitted once before the first cheat command. */
+    ActionResult execute_console(const std::string &command);
+    bool console_available() const;
+    bool console_resolved() const { return cbuf_addtext_ != nullptr; }
+
+    /* Send one virtual-key tap (key down + up) to the focused game window.
+     * Used only to dismiss the frontend intro screen for auto map starts. */
+    void send_key_tap(unsigned short vk);
+
+    /* Memory-backed queries. All return false when the build profile has no
+     * verified path for the requested field. */
+    bool points_available() const;
+    bool read_points(int &out) const;
+    bool write_points(int value);
+
+    bool round_available() const;
+    bool read_round(int &out) const;
+    bool write_round(int value);
+
+    bool position_available() const;
+    bool read_position(float out[3]) const;
+    bool write_position(const float pos[3]);
+
+private:
+    using CbufAddTextFn = void (__cdecl *)(int local_client, const char *text);
+
+    ZMConfig *cfg_ = nullptr;
+    HWND hwnd_ = nullptr;
+    signatures::Profile profile_;
+    CbufAddTextFn cbuf_addtext_ = nullptr;
+    bool sv_cheats_enabled_ = false;
+
+    uintptr_t resolve_path(const signatures::PointerPath &path) const;
+    bool can_use_points() const;
+};
+
+#endif /* ZM_GAME_BRIDGE_HPP */

@@ -1,0 +1,89 @@
+/*
+ * cheats.hpp - Modular solo/offline cheat suite for the in-game mod menu.
+ *
+ * Every operation returns ActionResult so the UI and hotkey dispatcher can
+ * present truthful feedback ("Unavailable: ...") instead of silently failing.
+ * Console-backed actions use GameBridge's developer-console bridge; memory
+ * actions use GameBridge's verified profile paths.
+ */
+#ifndef ZM_CHEATS_HPP
+#define ZM_CHEATS_HPP
+
+#include <string>
+#include "zm_actions.h"
+#include "config.hpp"
+#include "game_bridge.hpp"
+#include "hotkeys.hpp"
+
+struct WeaponOption {
+    const char *label;   /* display name */
+    const char *id;      /* BO1 Zombies script weapon id */
+};
+
+class Cheats {
+public:
+    explicit Cheats(GameBridge *bridge);
+
+    /* Hotkey dispatcher entry (called for every action except toggle_menu). */
+    ActionResult execute_hotkey(ZmActionId id);
+
+    /* Console-backed actions. */
+    ActionResult toggle_god();
+    ActionResult toggle_noclip();
+    ActionResult max_ammo();
+    ActionResult quick_restart();
+    ActionResult console_command(const std::string &command);
+
+    /* Memory-backed actions. */
+    ActionResult add_points(int delta);
+    ActionResult set_points(int value);
+    ActionResult read_points(int &out) const;
+    ActionResult next_round();
+    ActionResult set_round(int value);
+    ActionResult read_round(int &out) const;
+    ActionResult give_weapon(const std::string &weapon_id, bool upgraded);
+    ActionResult all_perks();
+    ActionResult grant_perk(const char *name);
+    ActionResult kill_zombies();
+    ActionResult toggle_freeze_zombies();
+    ActionResult save_position(int slot);
+    ActionResult teleport_to_slot(int slot);
+
+    /* Public UI state (edited directly by mod_menu.cpp widgets). */
+    bool god_on = false;
+    bool noclip_on = false;
+    bool freeze_zombies_on = false;
+    bool stop_spawning_on = false;
+    bool unlimited_sprint_on = false;
+    float speed_multiplier = 1.0f;
+    float zombie_health_multiplier = 1.0f;
+    float zombie_damage_multiplier = 1.0f;
+    bool perk_active[8] = {};
+    bool teleport_saved[3] = {};
+    float teleport_pos[3][3] = {};
+    int selected_weapon = 0;
+    int teleport_slot = 0;
+    int points_input = 5000;
+    int round_input = 1;
+    std::string custom_weapon_id = "m1911_zm";
+    std::string console_input;
+
+    static const WeaponOption *weapons(int &count);
+    static int perk_count();
+    static const char *perk_name(int index);
+
+    /* Whether the selected optional feature currently has verified memory
+     * support (used for badges and disabled states in the UI). */
+    bool points_supported() const;
+    bool round_supported() const;
+    bool position_supported() const;
+    bool console_supported() const;
+
+private:
+    GameBridge *bridge_ = nullptr;
+    bool perks_granted_ = false;
+
+    ActionResult unavailable(const char *feature) const;
+};
+
+#endif /* ZM_CHEATS_HPP */

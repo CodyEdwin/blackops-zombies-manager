@@ -1,0 +1,315 @@
+/*
+ * config.cpp - Shared INI configuration reader/writer for the overlay.
+ */
+#include "config.hpp"
+
+#include <windows.h>
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+std::string lower_copy(const std::string &s)
+{
+    std::string out = s;
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    return out;
+}
+
+bool iequals(const std::string &a, const std::string &b)
+{
+    return lower_copy(a) == lower_copy(b);
+}
+
+void strip_quotes(std::string &s)
+{
+    if (s.size() >= 2 &&
+        ((s.front() == '"' && s.back() == '"') ||
+         (s.front() == '\'' && s.back() == '\''))) {
+        s = s.substr(1, s.size() - 2);
+    }
+}
+
+bool parse_bool(const std::string &value, bool fallback)
+{
+    std::string lower = lower_copy(value);
+    if (lower == "1" || lower == "true" || lower == "yes" || lower == "on") {
+        return true;
+    }
+    if (lower == "0" || lower == "false" || lower == "no" || lower == "off") {
+        return false;
+    }
+    return fallback;
+}
+
+std::vector<std::string> read_lines(const std::string &path, bool &existed)
+{
+    std::vector<std::string> lines;
+    std::ifstream in(path.c_str());
+    existed = in.good();
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+bool write_lines(const std::string &path, const std::vector<std::string> &lines)
+{
+    std::ofstream out(path.c_str(), std::ios::trunc);
+    if (!out.good()) {
+        return false;
+    }
+    for (const std::string &line : lines) {
+        out << line << "\n";
+    }
+    out.flush();
+    return out.good();
+}
+
+/*
+ * Replace or append the listed key/value pairs inside [section], preserving
+ * every other section and line in the file. If the file does not exist it is
+ * created with just that section.
+ */
+bool update_ini(const std::string &path, const std::string &section,
+                const std::vector<std::pair<std::string, std::string>> &updates)
+{
+    if (path.empty() || updates.empty()) {
+        return false;
+    }
+    bool existed = false;
+    std::vector<std::string> lines = read_lines(path, existed);
+    std::vector<std::string> out;
+    out.reserve(lines.size() + updates.size() + 2);
+    std::vector<bool> done(updates.size(), false);
+    bool section_found = false;
+    bool in_section = false;
+
+    auto all_done = [&]() {
+        for (bool d : done) {
+            if (!d) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto flush_missing = [&]() {
+        for (size_t i = 0; i < updates.size(); ++i) {
+            if (!done[i]) {
+                out.push_back(updates[i].first + "=" + updates[i].second);
+                done[i] = true;
+            }
+        }
+    };
+
+    for (const std::string &raw : lines) {
+        std::string trimmed = zm_trim(raw);
+        if (!trimmed.empty() && trimmed.front() == '[') {
+            size_t close = trimmed.find(']');
+            if (in_section) {
+                flush_missing();
+                in_section = false;
+            }
+            if (close != std::string::npos) {
+                std::string name = zm_trim(trimmed.substr(1, close - 1));
+                if (iequals(name, section)) {
+                    section_found = true;
+                    in_section = true;
+                }
+            }
+            out.push_back(raw);
+            continue;
+        }
+        if (in_section) {
+            size_t eq = raw.find('=');
+            if (eq != std::string::npos) {
+                std::string key = zm_trim(raw.substr(0, eq));
+                bool handled = false;
+                for (size_t i = 0; i < updates.size(); ++i) {
+                    if (iequals(key, updates[i].first)) {
+                        out.push_back(updates[i].first + "=" + updates[i].second);
+                        done[i] = true;
+                        handled = true;
+                        break;
+                    }
+                }
+                if (handled) {
+                    continue;
+                }
+            }
+        }
+        out.push_back(raw);
+    }
+    if (in_section) {
+        flush_missing();
+    }
+    if (!section_found) {
+        if (!out.empty() && !out.back().empty()) {
+            out.push_back("");
+        }
+        out.push_back("[" + section + "]");
+        for (const auto &kv : updates) {
+            out.push_back(kv.first + "=" + kv.second);
+        }
+    }
+    (void)all_done;
+    return write_lines(path, out);
+}
+
+} /* namespace */
+
+std::string zm_trim(const std::string &text)
+{
+    size_t start = 0;
+    while (start < text.size() &&
+           std::isspace(static_cast<unsigned char>(text[start]))) {
+        ++start;
+    }
+    size_t end = text.size();
+    while (end > start &&
+           std::isspace(static_cast<unsigned char>(text[end - 1]))) {
+        --end;
+    }
+    return text.substr(start, end - start);
+}
+
+void ZMConfig::set_defaults()
+{
+    for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
+        const char *def = zm_hotkey_default_key((ZmActionId)i);
+        hotkeys[i] = def != nullptr ? def : "";
+    }
+    overlay_scale = 1.0;
+    overlay_opacity = 0.94;
+    show_fps = false;
+    theme = "midnight";
+    console_enabled = true;
+}
+
+std::string config_default_path()
+{
+    wchar_t buffer[2048];
+    DWORD len = GetEnvironmentVariableW(L"ZOMBIES_MANAGER_CONFIG", buffer,
+                                        (DWORD)(sizeof(buffer) / sizeof(buffer[0])));
+    if (len > 0 && len < sizeof(buffer) / sizeof(buffer[0])) {
+        char narrow[4096];
+        int n = WideCharToMultiByte(CP_UTF8, 0, buffer, (int)len, narrow,
+                                    (int)sizeof(narrow), nullptr, nullptr);
+        if (n > 0) {
+            return std::string(narrow, (size_t)n);
+        }
+    }
+    len = GetEnvironmentVariableW(L"APPDATA", buffer,
+                                  (DWORD)(sizeof(buffer) / sizeof(buffer[0])));
+    if (len > 0 && len < sizeof(buffer) / sizeof(buffer[0])) {
+        char narrow[4096];
+        int n = WideCharToMultiByte(CP_UTF8, 0, buffer, (int)len, narrow,
+                                    (int)sizeof(narrow), nullptr, nullptr);
+        if (n > 0) {
+            return std::string(narrow, (size_t)n) +
+                   "\\blackops-zombies-manager\\config.ini";
+        }
+    }
+    return "config.ini";
+}
+
+bool config_load(ZMConfig &cfg)
+{
+    cfg.set_defaults();
+    if (cfg.path.empty()) {
+        cfg.path = config_default_path();
+    }
+    bool existed = false;
+    std::vector<std::string> lines = read_lines(cfg.path, existed);
+    if (!existed) {
+        return false;
+    }
+
+    std::string section;
+    for (const std::string &raw : lines) {
+        std::string line = zm_trim(raw);
+        if (line.empty() || line[0] == '#' || line[0] == ';') {
+            continue;
+        }
+        if (line.front() == '[') {
+            size_t close = line.find(']');
+            if (close != std::string::npos) {
+                section = lower_copy(zm_trim(line.substr(1, close - 1)));
+            }
+            continue;
+        }
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        std::string key = zm_trim(line.substr(0, eq));
+        std::string value = zm_trim(line.substr(eq + 1));
+        strip_quotes(value);
+
+        if (section == "hotkeys") {
+            for (int i = 0; i < ZM_HOTKEY_DEFAULT_COUNT; ++i) {
+                if (iequals(key, ZM_HOTKEY_DEFAULTS[i].config_key)) {
+                    if (!value.empty()) {
+                        cfg.hotkeys[ZM_HOTKEY_DEFAULTS[i].id] = value;
+                    }
+                    break;
+                }
+            }
+        } else if (section == "general") {
+            if (iequals(key, "theme")) {
+                cfg.theme = value;
+            } else if (iequals(key, "enable_console")) {
+                cfg.console_enabled = parse_bool(value, cfg.console_enabled);
+            }
+        } else if (section == "overlay") {
+            if (iequals(key, "overlay_scale")) {
+                double v = std::atof(value.c_str());
+                if (v < 0.75) v = 0.75;
+                if (v > 1.75) v = 1.75;
+                cfg.overlay_scale = v;
+            } else if (iequals(key, "overlay_opacity")) {
+                double v = std::atof(value.c_str());
+                if (v < 0.50) v = 0.50;
+                if (v > 1.00) v = 1.00;
+                cfg.overlay_opacity = v;
+            } else if (iequals(key, "show_fps")) {
+                cfg.show_fps = parse_bool(value, cfg.show_fps);
+            }
+        }
+    }
+    return true;
+}
+
+bool config_save_hotkeys(const ZMConfig &cfg)
+{
+    std::vector<std::pair<std::string, std::string>> updates;
+    for (int i = 0; i < ZM_HOTKEY_DEFAULT_COUNT; ++i) {
+        const ZmHotkeyDefault &def = ZM_HOTKEY_DEFAULTS[i];
+        updates.emplace_back(def.config_key, cfg.hotkeys[def.id]);
+    }
+    return update_ini(cfg.path, "hotkeys", updates);
+}
+
+bool config_save_overlay(const ZMConfig &cfg)
+{
+    bool ok = update_ini(cfg.path, "general",
+                         { { "theme", cfg.theme } });
+    char scale[32];
+    char opacity[32];
+    snprintf(scale, sizeof(scale), "%.2f", cfg.overlay_scale);
+    snprintf(opacity, sizeof(opacity), "%.2f", cfg.overlay_opacity);
+    ok = update_ini(cfg.path, "overlay",
+                    { { "overlay_scale", scale },
+                      { "overlay_opacity", opacity },
+                      { "show_fps", cfg.show_fps ? "1" : "0" } }) && ok;
+    return ok;
+}
