@@ -80,7 +80,7 @@ bool GameBridge::console_available() const
     return cfg_ != nullptr && cfg_->console_enabled && cbuf_addtext_ != nullptr;
 }
 
-ActionResult GameBridge::execute_console(const std::string &command)
+ActionResult GameBridge::execute_console(const std::string &command, bool ensure_cheats)
 {
     if (command.empty()) {
         return { false, "Empty console command" };
@@ -93,8 +93,9 @@ ActionResult GameBridge::execute_console(const std::string &command)
     }
 
     /* Cheat-flagged commands (god, noclip, give, ...) require sv_cheats 1 on
-     * a listen server. Submit it once per session before the first command. */
-    if (command.rfind("sv_cheats", 0) != 0 && !sv_cheats_enabled_) {
+     * a listen server. Submit it once per session before the first cheat
+     * command; UI commands such as pause pass ensure_cheats=false. */
+    if (ensure_cheats && command.rfind("sv_cheats", 0) != 0 && !sv_cheats_enabled_) {
         cbuf_addtext_(0, "sv_cheats 1\n");
         sv_cheats_enabled_ = true;
         ZM_LOG_INFO("Console bridge: submitted 'sv_cheats 1'");

@@ -104,9 +104,15 @@ native Linux binary and the Windows-specific code stays in one small C module.
    and `ImGui_ImplDX9_RenderDrawData`, then calls the original Present.
 6. On `Reset`, ImGui's DX9 device objects are invalidated and recreated around
    the original call, so resolution changes do not crash the overlay.
-7. Hotkeys are dispatched from the subclassed WndProc on `WM_KEYDOWN` and
-   mouse-button messages. Capture mode gets first refusal on all input;
-   while the menu is open input is consumed before reaching the game.
+7. The overlay is driven by keyboard/mouse **and controller**: XInput polls the
+   Xbox controller for navigation; the classic lobby opens/closes with the
+   **ADS + knife gesture** (controller LT + R3; keyboard/mouse right mouse + V)
+   or the configured `toggle_menu` key. Opening pauses solo gameplay via the
+   engine `pause` command; closing sends `pause` again to resume.
+8. The in-game lobby mimics the classic EnCoReV8 / BO1 modded-lobby style:
+   right-side translucent grey panel, red header bar, centered menu list with a
+   red selection bar, category submenus and controller hints. Default theme is
+   `reddot`.
 
 #### Cheat/action model
 
@@ -195,7 +201,8 @@ last_map=zombie_theater
 inject_overlay=1
 fullscreen=1
 enable_console=1
-theme=midnight
+theme=reddot
+overlay_opacity=0.82
 
 [hotkeys]
 toggle_menu=+

@@ -67,14 +67,14 @@ void zm_config_set_defaults(ZmConfig *cfg)
 
     replace_string(&cfg->wine_binary, ZM_DEFAULT_WINE_BINARY);
     replace_string(&cfg->last_map, ZM_DEFAULT_MAP_ID);
-    replace_string(&cfg->theme, "midnight");
+    replace_string(&cfg->theme, "reddot");
 
     cfg->inject_overlay = TRUE;
     cfg->fullscreen = TRUE;
     cfg->enable_console = TRUE;
 
     cfg->overlay_scale = 1.0;
-    cfg->overlay_opacity = 0.94;
+    cfg->overlay_opacity = 0.82;
     cfg->show_fps = FALSE;
 
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
@@ -146,6 +146,11 @@ static double parse_double_fallback(const char *value, double fallback)
 
 static void apply_hotkey(ZmConfig *cfg, const char *key, const char *value)
 {
+    /* v0.1.0 shipped toggle_menu=Insert. Treat that legacy default as "+" so
+     * existing config files pick up the v0.1.1+ toggle key automatically. */
+    if (g_strcmp0(key, "toggle_menu") == 0 && g_strcmp0(value, "Insert") == 0) {
+        value = "+";
+    }
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         if (g_strcmp0(ZM_HOTKEY_DEFAULTS[i].config_key, key) == 0) {
             zm_config_set_hotkey(cfg, ZM_HOTKEY_DEFAULTS[i].id, value);

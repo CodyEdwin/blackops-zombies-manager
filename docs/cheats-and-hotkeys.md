@@ -4,6 +4,20 @@ All features are for **solo / offline** Zombies play. Hotkeys are active while
 the game window has focus and can be changed in the in-game **Hotkeys** tab;
 the manager's Hotkeys page shows the current bindings from `config.ini`.
 
+## Opening and navigating the in-game lobby
+
+- **Open / close gesture (controller):** hold **LT** (aim down sights) and
+  press **R3** (right stick click = knife).
+- **Open / close gesture (keyboard/mouse):** hold **right mouse button** (ADS)
+  and press **V** (knife).
+- **Keyboard hotkey fallback:** `+` (configurable as `toggle_menu`).
+- The game **pauses** while the lobby is open; closing it resumes gameplay.
+- **Controller navigation:** D-pad moves the selection / focuses controls,
+  **A** selects, **B** returns to the main list or closes the lobby from the
+  main list, **LB/RB** switches category inside a submenu.
+- **Keyboard:** Up/Down arrows move the selection, Enter opens, Esc goes back.
+  Mouse hover/click works too.
+
 ## Default hotkeys
 
 | Action | Config key | Default | Type |
@@ -43,13 +57,17 @@ click-to-capture widget so keys never need to be typed by hand.
 
 ### Weapons
 
-- **Give weapon** — dropdown of base BO1 Zombies weapons (M1911, Olympia,
-  M14, Gallo, Stakeout, MP5K, AK-74u, M16, Thompson, Type 100, Trench Gun,
-  MP40, BAR, MG42, Ray Gun, Monkey Bomb, etc.).
-- **Give upgraded (Pack-a-Punch)** — gives the upgraded variant when known.
-- **Starting loadout presets** — e.g. upgraded M1911 + upgraded MP5K, upgraded
-  Ray Gun, etc. (memory/loadout hook; falls back to give commands).
-- **Max ammo / refill** — refills current weapon ammo (`give ammo` / memory).
+- **Weapon list** — every base BO1 Zombies weapon is listed together with its
+  **Pack-a-Punch upgraded variant** as a selectable `(Upgraded)` entry:
+  M1911 / Mustang & Sally, Python, CZ75, CZ75 Dual Wield, Olympia, M14, MP5K,
+  AK-74u, Stakeout, M16, G11, FAMAS, MP40, MPL, PM63, Spectre, SPAS-12, HS10,
+  AUG, Galil, Commando, FN FAL, Dragunov, L96A1, RPK, HK21, M72 LAW,
+  China Lake, Ray Gun, Thundergun, Freeze Gun, Crossbow, Ballistic Knife,
+  Bowie Knife, Monkey Bomb.
+- **Give weapon** — gives the selected entry. **Give Pack-a-Punch** maps a base
+  weapon to its exact upgraded id (`m16_zm` → `m16_gl_upgraded_zm`, etc.).
+- **Starting loadout presets** — quick "Upgraded starter pack" and wonder pack
+  console sequences (give now; true spawn loadout override needs offsets).
 - **Ammo reserve set** — numeric input.
 - **Remove current weapon**.
 - **Mystery box weapon** — hint panel listing good box weapons.

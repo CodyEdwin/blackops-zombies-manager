@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.2] - 2026-12-28
+
+### Added
+
+- **Controller-driven modded lobby** in the EnCoReV8 / classic BO1 mod-menu
+  style: right-side translucent panel, red header bar, centered menu list with
+  a red selection bar, and category submenus.
+- **Open/close gesture:** aim down sights + knife — on Xbox controller hold
+  **LT and click the right stick (R3)**; on keyboard/mouse hold **right mouse
+  and press V** (matching BO1's default binds).
+- **Controller navigation:** D-pad moves the selection / focuses controls,
+  **A** selects, **B** goes back (closes from the main list), **LB/RB** changes
+  category; the game **pauses** while the lobby is open and resumes on close.
+- **Upgraded (Pack-a-Punch) weapons are now listed directly in the Weapons
+  menu** alongside base weapons, with corrected BO1 script ids
+  (`rottweil72_zm` Olympia, `ithaca_zm` Stakeout, `zombie_cymbal_monkey`
+  Monkey Bomb, `m16_gl_upgraded_zm` upgraded M16, etc.).
+- New default overlay theme **Red Dot (classic lobby)** with neutral grey
+  translucent panel, red header/selection and white monospaced text.
+
+### Changed
+
+- Overlay opacity default lowered to 0.82 for the translucent lobby look.
+- Opening the lobby pauses solo gameplay via the engine `pause` command;
+  closing resumes it.
+
+[0.1.2]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.2
+
 ## [0.1.1] - 2026-12-28
 
 ### Changed

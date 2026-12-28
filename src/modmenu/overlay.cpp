@@ -8,6 +8,8 @@
  */
 #include "overlay.hpp"
 
+#include <xinput.h>
+
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
@@ -42,6 +44,8 @@ struct AppState {
     WNDPROC old_wndproc = nullptr;
     bool show_menu = false;
     bool cursor_released = false;
+    bool menu_pause_sent = false;
+    bool prev_toggle_gesture = false;
 
     ZMConfig cfg;
     HotkeyManager hotkeys;
@@ -57,6 +61,38 @@ struct AppState {
 };
 
 AppState g_app;
+
+/*
+ * EnCoRe-style toggle gesture: aim down sights and press the knife/melee
+ * button. On an Xbox controller that is hold LT + click R3 (right stick) —
+ * the BO1 default bindings (BUTTON_RSTICK "+melee"). On keyboard/mouse it is
+ * hold right mouse button + V (MOUSE2 "+toggleads_throw", V "+melee").
+ */
+bool detect_toggle_gesture()
+{
+    bool ads = false;
+    bool knife = false;
+
+    XINPUT_STATE state;
+    memset(&state, 0, sizeof(state));
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        if (XInputGetState(i, &state) == ERROR_SUCCESS) {
+            if (state.Gamepad.bLeftTrigger > 64) {
+                ads = true;
+            }
+            if ((state.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) != 0) {
+                knife = true;
+            }
+            break;
+        }
+    }
+    if ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 &&
+        (GetAsyncKeyState('V') & 0x8000) != 0) {
+        ads = true;
+        knife = true;
+    }
+    return ads && knife;
+}
 
 /* ------------------------------------------------------------------------- */
 /* Window helpers                                                            */
@@ -387,7 +423,7 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr; /* do not write imgui.ini into the game directory */
     io.LogFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     load_fonts();
 
     if (!ImGui_ImplWin32_Init(hwnd)) {
@@ -519,8 +555,31 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * this is reliable under Wine even for very short synthetic taps. */
     auto_start_tick();
 
+    /* ADS + knife gesture toggles the modded-lobby overlay. */
+    if (g_app.imgui_ready && !g_app.hotkeys.capturing()) {
+        bool gesture = detect_toggle_gesture();
+        if (gesture && !g_app.prev_toggle_gesture) {
+            g_app.show_menu = !g_app.show_menu;
+            ZM_LOG_INFO("ADS + Knife gesture: mod lobby %s",
+                        g_app.show_menu ? "opened" : "closed");
+        }
+        g_app.prev_toggle_gesture = gesture;
+    }
+
     if (g_app.show_menu) {
         static bool logged_first_frame = false;
+        if (!g_app.menu_pause_sent) {
+            /* Pause the single-player simulation while the overlay is open so
+             * the cursor/controller can be used freely and zombies do not
+             * attack during menu navigation. "pause" is the same command bound
+             * to the game's PAUSE key and toggles the solo pause state. */
+            if (g_app.menu) {
+                g_app.menu->on_menu_opened();
+            }
+            ActionResult r = g_app.bridge.execute_console("pause", false);
+            ZM_LOG_INFO("Menu opened: pause command %s", r.ok ? "submitted" : "failed");
+            g_app.menu_pause_sent = r.ok;
+        }
         update_cursor(true);
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
@@ -535,6 +594,12 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
             ZM_LOG_INFO("First overlay frame rendered successfully");
         }
     } else {
+        if (g_app.menu_pause_sent) {
+            /* Toggle pause again to resume the match when the menu closes. */
+            ActionResult r = g_app.bridge.execute_console("pause", false);
+            ZM_LOG_INFO("Menu closed: resume command %s", r.ok ? "submitted" : "failed");
+            g_app.menu_pause_sent = false;
+        }
         update_cursor(false);
     }
 }

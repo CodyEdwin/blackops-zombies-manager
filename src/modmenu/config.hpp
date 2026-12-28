@@ -19,9 +19,9 @@ struct ZMConfig {
     std::string path;
     std::string hotkeys[ZM_ACTION_COUNT];
     double      overlay_scale = 1.0;
-    double      overlay_opacity = 0.94;
+    double      overlay_opacity = 0.82;
     bool        show_fps = false;
-    std::string theme = "midnight";
+    std::string theme = "reddot";
     bool        console_enabled = true;
 
     void set_defaults();

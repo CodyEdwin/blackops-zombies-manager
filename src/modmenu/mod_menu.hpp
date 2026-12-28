@@ -26,8 +26,12 @@ public:
     ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge);
 
     /* Draw inside an existing ImGui frame. `show_menu` is set false when the
-     * window's close button is clicked. */
+     * window's close button or the controller B button is pressed. */
     void draw(bool &show_menu);
+
+    /* Called by the overlay whenever the menu transitions to open (requests
+     * ImGui nav focus and resets controller edge state). */
+    void on_menu_opened();
 
     /* Queue a toast notification (success green / error red). */
     void notify(const std::string &message, bool error = false);
@@ -48,11 +52,20 @@ private:
     std::string hotkey_filter_;
     float teleport_manual_[3] = { 0.0f, 0.0f, 0.0f };
 
+    int main_selected_ = 0;
+    int selected_tab_ = -1; /* -1 = top-level lobby list; 0..7 = category submenu */
+    bool menu_needs_focus_ = false;
+    unsigned short prev_gamepad_buttons_ = 0;
+    bool controller_seen_ = false;
+
     void action(const ActionResult &result);
     void run_console_sequence(const char *label, std::initializer_list<const char *> cmds);
     bool console_ready() const;
 
-    bool draw_header();
+    void poll_controller(bool &show_menu);
+    void draw_lobby_header(const char *title);
+    void draw_main_menu(bool &show_menu);
+    void draw_submenu(bool &show_menu);
     void draw_player_tab();
     void draw_weapons_tab();
     void draw_zombies_tab();

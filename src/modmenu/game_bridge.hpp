@@ -28,9 +28,10 @@ public:
     void set_window(HWND hwnd);
     HWND window() const { return hwnd_; }
 
-    /* Submit a console command to the engine command buffer. Ensures
-     * sv_cheats 1 is submitted once before the first cheat command. */
-    ActionResult execute_console(const std::string &command);
+    /* Submit a console command to the engine command buffer. When ensure_cheats
+     * is true (default) sv_cheats 1 is submitted once before the first cheat
+     * command; UI control commands such as "pause" pass false. */
+    ActionResult execute_console(const std::string &command, bool ensure_cheats = true);
     bool console_available() const;
     bool console_resolved() const { return cbuf_addtext_ != nullptr; }
 

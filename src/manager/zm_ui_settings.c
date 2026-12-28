@@ -434,6 +434,7 @@ GtkWidget *zm_ui_page_settings_new(ZmUi *ui)
     gtk_box_pack_start(GTK_BOX(theme_text), zm_ui_label_new("Accent color preset used by the in-game menu.", "tiny"), FALSE, FALSE, 0);
     gtk_widget_set_hexpand(theme_text, TRUE);
     GtkWidget *combo = gtk_combo_box_text_new();
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "reddot", "Red Dot (classic lobby)");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "midnight", "Midnight (toxic green)");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "emerald", "Emerald (teal)");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "amber", "Amber (orange)");

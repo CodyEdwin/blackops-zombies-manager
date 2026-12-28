@@ -180,7 +180,7 @@ $(OBJ)/injector/%.o: src/injector/%.c | dirs
 $(BIN)/zombies_modmenu.dll: $(MODMENU_OBJS) $(IMGUI_OBJS) src/modmenu/zombies_modmenu.def | dirs
 	$(WINCXX) $(WIN_CXXFLAGS) -shared -o $@ $(MODMENU_OBJS) $(IMGUI_OBJS) \
 	    src/modmenu/zombies_modmenu.def \
-	    -static -ld3d9 -ldxgi -ldwmapi -luser32 -lgdi32 -lpsapi -lole32
+	    -static -ld3d9 -ldxgi -ldwmapi -lxinput -luser32 -lgdi32 -lpsapi -lole32
 
 $(OBJ)/modmenu/%.o: src/modmenu/%.cpp | dirs
 	$(WINCXX) $(WIN_CXXFLAGS) -c $< -o $@

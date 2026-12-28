@@ -16,8 +16,9 @@
 #include "hotkeys.hpp"
 
 struct WeaponOption {
-    const char *label;   /* display name */
-    const char *id;      /* BO1 Zombies script weapon id */
+    const char *label;        /* display name */
+    const char *id;           /* BO1 Zombies script weapon id */
+    const char *upgraded_id;  /* Pack-a-Punch id used by "give upgraded" */
 };
 
 class Cheats {

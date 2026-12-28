@@ -189,9 +189,9 @@ void ZMConfig::set_defaults()
         hotkeys[i] = def != nullptr ? def : "";
     }
     overlay_scale = 1.0;
-    overlay_opacity = 0.94;
+    overlay_opacity = 0.82;
     show_fps = false;
-    theme = "midnight";
+    theme = "reddot";
     console_enabled = true;
 }
 
@@ -258,6 +258,12 @@ bool config_load(ZMConfig &cfg)
         if (section == "hotkeys") {
             for (int i = 0; i < ZM_HOTKEY_DEFAULT_COUNT; ++i) {
                 if (iequals(key, ZM_HOTKEY_DEFAULTS[i].config_key)) {
+                    /* Migrate the v0.1.0 default toggle_menu=Insert to "+". */
+                    if (cfg.hotkeys[ZM_HOTKEY_DEFAULTS[i].id] == "Insert" &&
+                        ZM_HOTKEY_DEFAULTS[i].id == ZM_ACTION_TOGGLE_MENU &&
+                        value == "Insert") {
+                        value = "+";
+                    }
                     if (!value.empty()) {
                         cfg.hotkeys[ZM_HOTKEY_DEFAULTS[i].id] = value;
                     }

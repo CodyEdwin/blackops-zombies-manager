@@ -60,8 +60,11 @@ any stale safe-mode marker, applies Wine graphics/audio compatibility fixes
 and starts the injector in the background. For a direct map launch the overlay
 dismisses the intro screen and submits `map <id>` through the engine command
 buffer once the frontend is up; the selected map then loads automatically.
-Once the game reaches its render loop, press **+** (main-row plus or numpad
-plus) to open the mod menu.
+Once the game reaches its render loop, open the lobby with the **ADS + knife**
+gesture: hold **LT** and press **R3** on an Xbox controller, or hold **right
+mouse** and press **V** on keyboard/mouse. The fallback hotkey is **+**.
+The game pauses while the lobby is open; use the D-pad / A / B / LB-RB (or
+arrows / Enter / Esc / mouse) to navigate the classic modded-lobby list.
 
 The manager automatically applies these Wine compatibility fixes on launch:
 

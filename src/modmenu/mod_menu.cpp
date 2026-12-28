@@ -3,6 +3,9 @@
  */
 #include "mod_menu.hpp"
 
+#include <windows.h>
+#include <xinput.h>
+
 #include "imgui.h"
 #include "imgui_stdlib.h"
 #include "log.hpp"
@@ -25,6 +28,9 @@ struct ThemeDef {
 };
 
 const ThemeDef kThemes[] = {
+    { "reddot", "Red Dot (classic lobby)",
+      ImVec4(0.98f, 0.25f, 0.24f, 1.00f), ImVec4(1.00f, 0.45f, 0.42f, 1.00f),
+      ImVec4(0.24f, 0.07f, 0.07f, 1.00f) },
     { "midnight", "Midnight (toxic green)",
       ImVec4(0.62f, 1.00f, 0.36f, 1.00f), ImVec4(0.72f, 1.00f, 0.53f, 1.00f),
       ImVec4(0.12f, 0.23f, 0.14f, 1.00f) },
@@ -62,6 +68,15 @@ bool contains_ci(const std::string &haystack, const std::string &needle)
     return lower_copy(haystack).find(lower_copy(needle)) != std::string::npos;
 }
 
+constexpr int kTabCount = 8;
+const char *const kCategoryNames[kTabCount] = {
+    "PLAYER", "WEAPONS", "ZOMBIES", "ROUND", "PERKS", "TELEPORT", "HOTKEYS", "SETTINGS"
+};
+const char *const kMainItems[kTabCount] = {
+    "Player Menu", "Weapons Menu", "Zombies Menu", "Round Menu",
+    "Perk Menu", "Teleport Menu", "Hotkeys", "Settings"
+};
+
 } /* namespace */
 
 void mod_menu_apply_style(const ZMConfig &cfg)
@@ -71,19 +86,19 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     const ThemeDef &theme = theme_for(cfg.theme);
 
     style.WindowPadding = ImVec2(14.0f, 12.0f);
-    style.FramePadding = ImVec2(10.0f, 6.0f);
-    style.ItemSpacing = ImVec2(10.0f, 8.0f);
-    style.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
-    style.CellPadding = ImVec2(8.0f, 6.0f);
+    style.FramePadding = ImVec2(10.0f, 5.0f);
+    style.ItemSpacing = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing = ImVec2(8.0f, 5.0f);
+    style.CellPadding = ImVec2(8.0f, 5.0f);
     style.ScrollbarSize = 12.0f;
     style.GrabMinSize = 12.0f;
-    style.WindowRounding = 12.0f;
-    style.ChildRounding = 10.0f;
-    style.FrameRounding = 8.0f;
-    style.PopupRounding = 8.0f;
-    style.ScrollbarRounding = 8.0f;
-    style.GrabRounding = 7.0f;
-    style.TabRounding = 8.0f;
+    style.WindowRounding = 4.0f;
+    style.ChildRounding = 3.0f;
+    style.FrameRounding = 4.0f;
+    style.PopupRounding = 4.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding = 3.0f;
+    style.TabRounding = 4.0f;
     style.WindowBorderSize = 1.0f;
     style.ChildBorderSize = 1.0f;
     style.FrameBorderSize = 0.0f;
@@ -91,12 +106,12 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
 
     ImVec4 *c = style.Colors;
-    c[ImGuiCol_Text] = ImVec4(0.91f, 0.95f, 0.93f, 1.00f);
-    c[ImGuiCol_TextDisabled] = ImVec4(0.48f, 0.56f, 0.59f, 1.00f);
-    c[ImGuiCol_WindowBg] = ImVec4(0.043f, 0.060f, 0.072f, cfg.overlay_opacity);
-    c[ImGuiCol_ChildBg] = ImVec4(0.055f, 0.078f, 0.094f, 0.78f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.055f, 0.078f, 0.094f, 0.98f);
-    c[ImGuiCol_Border] = ImVec4(0.14f, 0.21f, 0.24f, 1.00f);
+    c[ImGuiCol_Text] = ImVec4(0.93f, 0.95f, 0.94f, 1.00f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.57f, 0.62f, 0.64f, 1.00f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.025f, 0.030f, 0.036f, cfg.overlay_opacity);
+    c[ImGuiCol_ChildBg] = ImVec4(0.035f, 0.040f, 0.048f, 0.62f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.045f, 0.050f, 0.058f, 0.97f);
+    c[ImGuiCol_Border] = ImVec4(0.18f, 0.20f, 0.23f, 1.00f);
     c[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
     c[ImGuiCol_FrameBg] = ImVec4(0.075f, 0.11f, 0.13f, 1.00f);
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.11f, 0.16f, 0.19f, 1.00f);
@@ -140,6 +155,25 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.025f);
     c[ImGuiCol_TextSelectedBg] = ImVec4(theme.accent.x, theme.accent.y, theme.accent.z, 0.35f);
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+
+    /* EnCoReV8-style classic lobby palette: translucent dark gray panel,
+     * red header/selection bars, white text. */
+    if (cfg.theme == "reddot") {
+        c[ImGuiCol_WindowBg] = ImVec4(0.20f, 0.20f, 0.22f, cfg.overlay_opacity);
+        c[ImGuiCol_ChildBg] = ImVec4(0.13f, 0.13f, 0.15f, 0.65f);
+        c[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.12f, 0.13f, 0.97f);
+        c[ImGuiCol_Border] = ImVec4(0.23f, 0.23f, 0.25f, 1.00f);
+        c[ImGuiCol_Button] = ImVec4(0.19f, 0.19f, 0.21f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.45f, 0.08f, 0.09f, 1.00f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.62f, 0.08f, 0.09f, 1.00f);
+        c[ImGuiCol_FrameBg] = ImVec4(0.17f, 0.17f, 0.19f, 1.00f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.26f, 0.10f, 0.11f, 1.00f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.36f, 0.10f, 0.11f, 1.00f);
+        c[ImGuiCol_Header] = ImVec4(0.72f, 0.05f, 0.06f, 1.00f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.80f, 0.08f, 0.08f, 1.00f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.65f, 0.04f, 0.05f, 1.00f);
+        c[ImGuiCol_TextSelectedBg] = ImVec4(0.72f, 0.05f, 0.06f, 0.45f);
+    }
 
     style.ScaleAllSizes(cfg.overlay_scale);
     ImGuiIO &io = ImGui::GetIO();
@@ -200,7 +234,7 @@ void ModMenu::run_console_sequence(const char *label, std::initializer_list<cons
 void ModMenu::section(const char *title)
 {
     ImGui::Spacing();
-    ImGui::TextColored(theme_for(cfg_.theme).accent, "%s", title);
+    ImGui::TextColored(theme_for(cfg_.theme).accent, "[ %s ]", title);
     ImGui::Separator();
 }
 
@@ -211,91 +245,238 @@ void ModMenu::unsupported_note(const char *text)
     ImGui::PopStyleColor();
 }
 
-bool ModMenu::draw_header()
+void ModMenu::on_menu_opened()
 {
-    const ThemeDef &theme = theme_for(cfg_.theme);
-    ImGui::TextColored(theme.accent, "ZOMBIES MANAGER");
-    ImGui::SameLine();
-    ImGui::TextDisabled("·  MODDED LOBBY  ·  SOLO / OFFLINE");
-    if (cfg_.show_fps) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("|  %.0f FPS", ImGui::GetIO().Framerate);
+    menu_needs_focus_ = true;
+    prev_gamepad_buttons_ = 0;
+    controller_seen_ = false;
+}
+
+void ModMenu::poll_controller(bool &show_menu)
+{
+    XINPUT_STATE state;
+    memset(&state, 0, sizeof(state));
+    int slot = -1;
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        if (XInputGetState(i, &state) == ERROR_SUCCESS) {
+            slot = (int)i;
+            break;
+        }
     }
-    const std::string &toggle_binding = hotkeys_.binding(ZM_ACTION_TOGGLE_MENU);
-    std::string close_label = "Close [" + (toggle_binding.empty() ? std::string("+") : toggle_binding) + "]";
-    ImGui::SameLine(ImGui::GetWindowWidth() - 140.0f * cfg_.overlay_scale);
-    bool close_clicked = ImGui::SmallButton(close_label.c_str());
-    ImGui::Separator();
-    if (console_ready()) {
-        ImGui::TextColored(ImVec4(0.62f, 1.0f, 0.45f, 1.0f), "CONSOLE READY");
+    if (slot < 0) {
+        prev_gamepad_buttons_ = 0;
+        controller_seen_ = false;
+        return;
+    }
+    if (!controller_seen_) {
+        controller_seen_ = true;
+        ZM_LOG_INFO("Controller connected on XInput slot %d", slot);
+    }
+    unsigned short buttons = state.Gamepad.wButtons;
+    unsigned short pressed = (unsigned short)(buttons & ~prev_gamepad_buttons_);
+    prev_gamepad_buttons_ = buttons;
+    if (hotkeys_.capturing()) {
+        return;
+    }
+
+    if (selected_tab_ < 0) {
+        /* Top-level lobby list: D-pad moves the red selection bar, A opens
+         * the highlighted menu, B closes the lobby. */
+        if (pressed & XINPUT_GAMEPAD_DPAD_UP) {
+            main_selected_ = (main_selected_ + kTabCount - 1) % kTabCount;
+        }
+        if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) {
+            main_selected_ = (main_selected_ + 1) % kTabCount;
+        }
+        if (pressed & XINPUT_GAMEPAD_A) {
+            selected_tab_ = main_selected_;
+        }
+        if (pressed & XINPUT_GAMEPAD_B) {
+            show_menu = false;
+            ZM_LOG_INFO("Controller B pressed: closing mod lobby");
+        }
     } else {
-        ImGui::TextColored(ImVec4(1.0f, 0.60f, 0.45f, 1.0f), "CONSOLE DISABLED");
+        /* Submenu: B goes back to the lobby list; LB/RB cycle categories. */
+        if (pressed & XINPUT_GAMEPAD_B) {
+            selected_tab_ = -1;
+        }
+        if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) {
+            selected_tab_ = (selected_tab_ + kTabCount - 1) % kTabCount;
+        }
+        if (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) {
+            selected_tab_ = (selected_tab_ + 1) % kTabCount;
+        }
+    }
+}
+
+void ModMenu::draw_lobby_header(const char *title)
+{
+    const float scale = cfg_.overlay_scale;
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float height = 32.0f * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), IM_COL32(184, 12, 15, 255));
+    ImVec2 text_size = ImGui::CalcTextSize(title);
+    dl->AddText(ImVec2(p.x + (width - text_size.x) * 0.5f,
+                       p.y + (height - text_size.y) * 0.5f),
+                IM_COL32(255, 255, 255, 255), title);
+    ImGui::Dummy(ImVec2(width, height));
+}
+
+void ModMenu::draw_main_menu(bool &show_menu)
+{
+    const float scale = cfg_.overlay_scale;
+    draw_lobby_header("ZOMBIES MANAGER v" ZM_VERSION);
+    ImGui::Spacing();
+
+    if (!hotkeys_.capturing()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+            main_selected_ = (main_selected_ + kTabCount - 1) % kTabCount;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+            main_selected_ = (main_selected_ + 1) % kTabCount;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
+            selected_tab_ = main_selected_;
+            return;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            show_menu = false;
+            return;
+        }
+    }
+
+    const float row_h = 25.0f * scale;
+    const float row_w = ImGui::GetContentRegionAvail().x;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < kTabCount; ++i) {
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##lobby_item", ImVec2(row_w, row_h))) {
+            main_selected_ = i;
+            selected_tab_ = i;
+        }
+        if (ImGui::IsItemHovered()) {
+            main_selected_ = i;
+        }
+        ImGui::PopID();
+
+        const bool selected = (i == main_selected_);
+        if (selected) {
+            dl->AddRectFilled(p, ImVec2(p.x + row_w, p.y + row_h),
+                              IM_COL32(184, 12, 15, 255));
+        }
+        const char *label = kMainItems[i];
+        ImVec2 ts = ImGui::CalcTextSize(label);
+        dl->AddText(ImVec2(p.x + (row_w - ts.x) * 0.5f, p.y + (row_h - ts.y) * 0.5f),
+                    selected ? IM_COL32(255, 255, 255, 255) : IM_COL32(205, 205, 205, 255),
+                    label);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextDisabled("D-Pad Navigate   A Select   B Close");
+    ImGui::TextDisabled("ADS + Knife: Open / Close");
+}
+
+void ModMenu::draw_submenu(bool &show_menu)
+{
+    (void)show_menu;
+    const float scale = cfg_.overlay_scale;
+    if (selected_tab_ < 0 || selected_tab_ >= kTabCount) {
+        selected_tab_ = -1;
+        return;
+    }
+    char header_title[64];
+    snprintf(header_title, sizeof(header_title), "%s MENU", kCategoryNames[selected_tab_]);
+    draw_lobby_header(header_title);
+    ImGui::Spacing();
+
+    if (ImGui::SmallButton("[ < BACK ]")) {
+        selected_tab_ = -1;
+        return;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("|  Config: %s", cfg_.path.c_str());
-    ImGui::Spacing();
-    return close_clicked;
+    ImGui::TextDisabled("B / Esc: Back");
+
+    if (hotkeys_.capturing()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.72f, 0.35f, 1.0f));
+        ImGui::TextWrapped("Capturing hotkey for '%s' - press a key combination, or Esc to cancel.",
+                           zm_hotkey_config_key((ZmActionId)hotkeys_.capture_action()));
+        ImGui::PopStyleColor();
+    }
+
+    const float footer_h = 20.0f * scale;
+    float body_h = ImGui::GetContentRegionAvail().y - footer_h;
+    if (body_h < 80.0f) {
+        body_h = 80.0f;
+    }
+    if (ImGui::BeginChild("##sub_body", ImVec2(0.0f, body_h),
+                          ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
+        switch (selected_tab_) {
+        case 0: draw_player_tab(); break;
+        case 1: draw_weapons_tab(); break;
+        case 2: draw_zombies_tab(); break;
+        case 3: draw_round_tab(); break;
+        case 4: draw_perks_tab(); break;
+        case 5: draw_teleport_tab(); break;
+        case 6: draw_hotkeys_tab(); break;
+        case 7: draw_settings_tab(); break;
+        default: break;
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::Separator();
+    ImGui::TextDisabled("ADS + Knife: Open/Close  |  LB/RB: Change category");
 }
 
 void ModMenu::draw(bool &show_menu)
 {
     ImGuiIO &io = ImGui::GetIO();
+
+    /* Controller navigation of the lobby/submenus. */
+    poll_controller(show_menu);
+    if (selected_tab_ >= kTabCount) {
+        selected_tab_ = -1;
+    }
+    if (selected_tab_ >= 0 && !hotkeys_.capturing() &&
+        ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        selected_tab_ = -1;
+    }
+
     /* Live opacity update for the main window background. */
     ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = cfg_.overlay_opacity;
 
-    ImGui::SetNextWindowSize(ImVec2(880.0f * cfg_.overlay_scale, 620.0f * cfg_.overlay_scale),
-                             ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
-                            ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    const float scale = cfg_.overlay_scale;
+    const float desired_w = 400.0f * scale;
+    const float max_w = io.DisplaySize.x * 0.42f;
+    const float win_w = desired_w < max_w ? desired_w : max_w;
+    const float main_h = 24.0f * scale + 32.0f * scale + 12.0f * scale +
+                         (float)kTabCount * 25.0f * scale + 70.0f * scale;
+    const float win_h = (selected_tab_ < 0) ? main_h : io.DisplaySize.y * 0.82f;
+
+    ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 8.0f * scale, io.DisplaySize.y * 0.06f),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    if (menu_needs_focus_) {
+        ImGui::SetNextWindowFocus();
+        menu_needs_focus_ = false;
+    }
 
     bool open = true;
-    if (ImGui::Begin("Black Ops Zombies Manager  -  Mod Menu", &open,
-                     ImGuiWindowFlags_NoCollapse)) {
-        if (draw_header()) {
-            show_menu = false;
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize;
+    if (selected_tab_ < 0) {
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (ImGui::Begin("##zombies_lobby", &open, flags)) {
+        if (selected_tab_ < 0) {
+            draw_main_menu(show_menu);
+        } else {
+            draw_submenu(show_menu);
         }
-
-        if (hotkeys_.capturing()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
-            ImGui::TextWrapped("Capturing hotkey for '%s' - press a key combination, or Esc to cancel.",
-                               zm_hotkey_config_key((ZmActionId)hotkeys_.capture_action()));
-            ImGui::PopStyleColor();
-        }
-
-        float body_height = ImGui::GetContentRegionAvail().y - 24.0f * cfg_.overlay_scale;
-        if (body_height < 80.0f) body_height = 80.0f;
-
-        if (ImGui::BeginTabBar("##zm_tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-            struct TabInfo {
-                const char *name;
-                void (ModMenu::*draw_fn)();
-            };
-            const TabInfo tabs[] = {
-                { "Player",  &ModMenu::draw_player_tab },
-                { "Weapons", &ModMenu::draw_weapons_tab },
-                { "Zombies", &ModMenu::draw_zombies_tab },
-                { "Round",   &ModMenu::draw_round_tab },
-                { "Perks",   &ModMenu::draw_perks_tab },
-                { "Teleport",&ModMenu::draw_teleport_tab },
-                { "Hotkeys", &ModMenu::draw_hotkeys_tab },
-                { "Settings",&ModMenu::draw_settings_tab }
-            };
-            for (const TabInfo &tab : tabs) {
-                if (ImGui::BeginTabItem(tab.name)) {
-                    if (ImGui::BeginChild("##tab_body", ImVec2(0.0f, body_height),
-                                          ImGuiChildFlags_None,
-                                          ImGuiWindowFlags_NoBackground)) {
-                        (this->*tab.draw_fn)();
-                    }
-                    ImGui::EndChild();
-                    ImGui::EndTabItem();
-                }
-            }
-            ImGui::EndTabBar();
-        }
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Solo / offline only  ·  Hotkeys active while the game is focused  ·  Changes save automatically");
     }
     ImGui::End();
 
@@ -393,7 +574,7 @@ void ModMenu::draw_weapons_tab()
         ImGui::EndCombo();
     }
     const char *selected_id = weapon_list[cheats_.selected_weapon].id;
-    ImGui::TextDisabled("Script id: %s", selected_id);
+    ImGui::TextDisabled("Script id: %s  (upgraded variants are selectable in the list too)", selected_id);
 
     if (ImGui::Button("Give weapon", ImVec2(180, 0))) {
         action(cheats_.give_weapon(selected_id, false));
@@ -429,14 +610,15 @@ void ModMenu::draw_weapons_tab()
     }
     ImGui::SameLine();
     if (ImGui::Button("Give Ray Gun + Monkey Bombs", ImVec2(240, 0))) {
-        run_console_sequence("Wonder pack", { "give ray_gun_zm", "give monkey_bomb_zm" });
+        run_console_sequence("Wonder pack", { "give ray_gun_zm", "give zombie_cymbal_monkey" });
     }
     ImGui::EndDisabled();
 
     section("NOTES");
-    ImGui::TextWrapped("Weapon ids follow the BO1 Zombies '<name>_zm' convention; upgraded variants use "
-                       "'<name>_upgraded_zm'. If a specific id is rejected by the console, use the "
-                       "custom field to try another script name. Console output confirms acceptance.");
+    ImGui::TextWrapped("Weapon ids follow the BO1 Zombies asset names (for example rottweil72_zm = Olympia, "
+                       "ithaca_zm = Stakeout, zombie_cymbal_monkey = Monkey Bomb). Every weapon's "
+                       "Pack-a-Punch variant is listed as a separate '(Upgraded)' entry; the custom "
+                       "id field accepts any script name.");
 }
 
 /* ------------------------------------------------------------------------- */

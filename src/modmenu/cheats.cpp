@@ -6,51 +6,89 @@
 #include "log.hpp"
 
 #include <cstdio>
+#include <cstring>
+#include <string>
 
 namespace {
 
-/* Curated list of BO1 Zombies weapon script ids used by the give console
- * command. These follow the `<name>_zm` convention (upgraded variants are
- * derived as `<name>_upgraded_zm`). The Weapons tab also exposes a custom id
- * field so a player can try any build-specific script name. */
+/*
+ * Curated list of BO1 Zombies weapon script ids for the give console command.
+ * Every base weapon is immediately followed by its Pack-a-Punch variant so
+ * upgraded weapons are directly selectable in the Weapons tab as well as via
+ * the "Give Pack-a-Punch" button / F5 hotkey. IDs follow the verified BO1
+ * Zombies asset names (e.g. rottweil72_zm = Olympia, ithaca_zm = Stakeout,
+ * m16_gl_upgraded_zm = upgraded M16, zombie_cymbal_monkey = Monkey Bomb).
+ * The Weapons tab also exposes a custom id field for any other script name.
+ */
 const WeaponOption kWeapons[] = {
-    { "M1911",              "m1911_zm" },
-    { "Python",             "python_zm" },
-    { "CZ75",               "cz75_zm" },
-    { "C96",                "c96_zm" },
-    { "Olympia",            "olympia_zm" },
-    { "M14",                "m14_zm" },
-    { "MP5K",               "mp5k_zm" },
-    { "AK-74u",             "ak74u_zm" },
-    { "Stakeout",           "stakeout_zm" },
-    { "M16",                "m16_zm" },
-    { "Thompson",           "thompson_zm" },
-    { "Type 100",           "type100_zm" },
-    { "Trench Gun",         "trench_zm" },
-    { "MP40",               "mp40_zm" },
-    { "BAR",                "bar_zm" },
-    { "MG42",               "mg42_zm" },
-    { "Galil",              "galil_zm" },
-    { "AUG",                "aug_zm" },
-    { "Commando",           "commando_zm" },
-    { "FAMAS",              "famas_zm" },
-    { "HK21",               "hk21_zm" },
-    { "SPAS-12",            "spas_zm" },
-    { "Dragunov",           "dragunov_zm" },
-    { "WA2000",             "wa2000_zm" },
-    { "L96A1",              "l96a1_zm" },
-    { "HS10",               "hs10_zm" },
-    { "Ray Gun",            "ray_gun_zm" },
-    { "Thundergun",         "thundergun_zm" },
-    { "Freeze Gun",         "freeze_gun_zm" },
-    { "Zombie Gun",         "zombie_gun_zm" },
-    { "Crossbow",           "crossbow_zm" },
-    { "RPG",                "rpg_zm" },
-    { "China Lake",         "china_lake_zm" },
-    { "M72 LAW",            "m72_law_zm" },
-    { "Strela-3",           "strela_zm" },
-    { "Ballistic Knife",    "knife_ballistic_zm" },
-    { "Bowie Knife",        "knife_ballistic_bowie_zm" }
+    { "M1911",                  "m1911_zm",                  "m1911_upgraded_zm" },
+    { "M1911 (Upgraded)",       "m1911_upgraded_zm",         "m1911_upgraded_zm" },
+    { "Python",                 "python_zm",                 "python_upgraded_zm" },
+    { "Python (Upgraded)",      "python_upgraded_zm",        "python_upgraded_zm" },
+    { "CZ75",                   "cz75_zm",                   "cz75_upgraded_zm" },
+    { "CZ75 (Upgraded)",        "cz75_upgraded_zm",          "cz75_upgraded_zm" },
+    { "CZ75 Dual Wield",        "cz75dw_zm",                 "cz75dw_upgraded_zm" },
+    { "CZ75 Dual Wield (Upgraded)", "cz75dw_upgraded_zm",    "cz75dw_upgraded_zm" },
+    { "Olympia",                "rottweil72_zm",             "rottweil72_upgraded_zm" },
+    { "Olympia (Upgraded)",     "rottweil72_upgraded_zm",    "rottweil72_upgraded_zm" },
+    { "M14",                    "m14_zm",                    "m14_upgraded_zm" },
+    { "M14 (Upgraded)",         "m14_upgraded_zm",           "m14_upgraded_zm" },
+    { "MP5K",                   "mp5k_zm",                   "mp5k_upgraded_zm" },
+    { "MP5K (Upgraded)",        "mp5k_upgraded_zm",          "mp5k_upgraded_zm" },
+    { "AK-74u",                 "ak74u_zm",                  "ak74u_upgraded_zm" },
+    { "AK-74u (Upgraded)",      "ak74u_upgraded_zm",         "ak74u_upgraded_zm" },
+    { "Stakeout",               "ithaca_zm",                 "ithaca_upgraded_zm" },
+    { "Stakeout (Upgraded)",    "ithaca_upgraded_zm",        "ithaca_upgraded_zm" },
+    { "M16",                    "m16_zm",                    "m16_gl_upgraded_zm" },
+    { "M16 (Upgraded)",         "m16_gl_upgraded_zm",        "m16_gl_upgraded_zm" },
+    { "G11",                    "g11_lps_zm",                "g11_lps_upgraded_zm" },
+    { "G11 (Upgraded)",         "g11_lps_upgraded_zm",       "g11_lps_upgraded_zm" },
+    { "FAMAS",                  "famas_zm",                  "famas_upgraded_zm" },
+    { "FAMAS (Upgraded)",       "famas_upgraded_zm",         "famas_upgraded_zm" },
+    { "MP40",                   "mp40_zm",                   "mp40_upgraded_zm" },
+    { "MP40 (Upgraded)",        "mp40_upgraded_zm",          "mp40_upgraded_zm" },
+    { "MPL",                    "mpl_zm",                    "mpl_upgraded_zm" },
+    { "MPL (Upgraded)",         "mpl_upgraded_zm",           "mpl_upgraded_zm" },
+    { "PM63",                   "pm63_zm",                   "pm63_upgraded_zm" },
+    { "PM63 (Upgraded)",        "pm63_upgraded_zm",          "pm63_upgraded_zm" },
+    { "Spectre",                "spectre_zm",                "spectre_upgraded_zm" },
+    { "Spectre (Upgraded)",     "spectre_upgraded_zm",       "spectre_upgraded_zm" },
+    { "SPAS-12",                "spas_zm",                   "spas_upgraded_zm" },
+    { "SPAS-12 (Upgraded)",     "spas_upgraded_zm",          "spas_upgraded_zm" },
+    { "HS10",                   "hs10_zm",                   "hs10_upgraded_zm" },
+    { "HS10 (Upgraded)",        "hs10_upgraded_zm",          "hs10_upgraded_zm" },
+    { "AUG",                    "aug_acog_zm",               "aug_acog_mk_upgraded_zm" },
+    { "AUG (Upgraded)",         "aug_acog_mk_upgraded_zm",   "aug_acog_mk_upgraded_zm" },
+    { "Galil",                  "galil_zm",                  "galil_upgraded_zm" },
+    { "Galil (Upgraded)",       "galil_upgraded_zm",         "galil_upgraded_zm" },
+    { "Commando",               "commando_zm",               "commando_upgraded_zm" },
+    { "Commando (Upgraded)",    "commando_upgraded_zm",      "commando_upgraded_zm" },
+    { "FN FAL",                 "fnfal_zm",                  "fnfal_upgraded_zm" },
+    { "FN FAL (Upgraded)",      "fnfal_upgraded_zm",         "fnfal_upgraded_zm" },
+    { "Dragunov",               "dragunov_zm",               "dragunov_upgraded_zm" },
+    { "Dragunov (Upgraded)",    "dragunov_upgraded_zm",      "dragunov_upgraded_zm" },
+    { "L96A1",                  "l96a1_zm",                  "l96a1_upgraded_zm" },
+    { "L96A1 (Upgraded)",       "l96a1_upgraded_zm",         "l96a1_upgraded_zm" },
+    { "RPK",                    "rpk_zm",                    "rpk_upgraded_zm" },
+    { "RPK (Upgraded)",         "rpk_upgraded_zm",           "rpk_upgraded_zm" },
+    { "HK21",                   "hk21_zm",                   "hk21_upgraded_zm" },
+    { "HK21 (Upgraded)",        "hk21_upgraded_zm",          "hk21_upgraded_zm" },
+    { "M72 LAW",                "m72_law_zm",                "m72_law_upgraded_zm" },
+    { "M72 LAW (Upgraded)",     "m72_law_upgraded_zm",       "m72_law_upgraded_zm" },
+    { "China Lake",             "china_lake_zm",             "china_lake_upgraded_zm" },
+    { "China Lake (Upgraded)",  "china_lake_upgraded_zm",    "china_lake_upgraded_zm" },
+    { "Ray Gun",                "ray_gun_zm",                "ray_gun_upgraded_zm" },
+    { "Ray Gun (Upgraded)",     "ray_gun_upgraded_zm",       "ray_gun_upgraded_zm" },
+    { "Thundergun",             "thundergun_zm",             "thundergun_upgraded_zm" },
+    { "Thundergun (Upgraded)",  "thundergun_upgraded_zm",    "thundergun_upgraded_zm" },
+    { "Freeze Gun",             "freezegun_zm",              "freezegun_upgraded_zm" },
+    { "Freeze Gun (Upgraded)",  "freezegun_upgraded_zm",     "freezegun_upgraded_zm" },
+    { "Crossbow",               "crossbow_explosive_zm",     "crossbow_explosive_upgraded_zm" },
+    { "Crossbow (Upgraded)",    "crossbow_explosive_upgraded_zm", "crossbow_explosive_upgraded_zm" },
+    { "Ballistic Knife",        "knife_ballistic_zm",        "knife_ballistic_upgraded_zm" },
+    { "Ballistic Knife (Upgraded)", "knife_ballistic_upgraded_zm", "knife_ballistic_upgraded_zm" },
+    { "Bowie Knife",            "bowie_knife_zm",            "bowie_knife_zm" },
+    { "Monkey Bomb",            "zombie_cymbal_monkey",      "zombie_cymbal_monkey" }
 };
 
 const char *const kPerks[] = {
@@ -64,14 +102,17 @@ const char *const kPerks[] = {
     "Deadshot Daiquiri"
 };
 
-/* Derive the Pack-a-Punch variant id following the game's naming convention
- * observed in executable strings: knife_ballistic_upgraded_zm. */
-std::string upgraded_id(const std::string &id)
+/* Derive the Pack-a-Punch variant id when the weapon is not in the curated
+ * table (keeps the custom weapon id field useful). */
+std::string upgraded_id_fallback(const std::string &id)
 {
+    if (id.find("_upgraded_zm") != std::string::npos) {
+        return id;
+    }
     if (id.size() > 3 && id.compare(id.size() - 3, 3, "_zm") == 0) {
         return id.substr(0, id.size() - 3) + "_upgraded_zm";
     }
-    return id + "_upgraded";
+    return id + "_upgraded_zm";
 }
 
 } /* namespace */
@@ -314,7 +355,22 @@ ActionResult Cheats::give_weapon(const std::string &weapon_id, bool upgraded)
         return { false, "No weapon id selected" };
     }
     if (upgraded) {
-        id = upgraded_id(id);
+        /* Use the exact Pack-a-Punch asset id from the weapon table (some
+         * differ from a simple suffix rule, e.g. m16_zm -> m16_gl_upgraded_zm);
+         * fall back to suffixing for custom ids. */
+        bool mapped = false;
+        int count = 0;
+        const WeaponOption *list = weapons(count);
+        for (int i = 0; i < count; ++i) {
+            if (id == list[i].id) {
+                id = list[i].upgraded_id;
+                mapped = true;
+                break;
+            }
+        }
+        if (!mapped) {
+            id = upgraded_id_fallback(id);
+        }
     }
     return bridge_->execute_console("give " + id);
 }

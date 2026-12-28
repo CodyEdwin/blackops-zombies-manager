@@ -28,16 +28,24 @@ anti-cheat.
     and footstep effects play.
   - CLI modes (`--list-maps`, `--print-command`, `--no-gui`) for scripting and
     verification.
-- **In-game mod menu**
-  - Toggle with a configurable hotkey (default `+`).
-  - Tabs: Player, Weapons, Zombies, Round, Perks, Teleport, Hotkeys, Settings.
+- **In-game mod menu** (classic EnCoReV8-style modded lobby)
+  - Right-side translucent panel with red header and selection bars, opened by
+    the **ADS + knife gesture**: controller hold **LT + R3**, or keyboard/mouse
+    hold **right mouse + V**. Also toggles with a configurable hotkey
+    (default `+`).
+  - Game **pauses while the lobby is open** and resumes when it closes.
+  - Controller navigation: **D-pad** navigate, **A** select, **B** back/close,
+    **LB/RB** change category. Keyboard arrows/Enter/Esc and mouse also work.
+  - Submenus: Player, Weapons, Zombies, Round, Perks, Teleport, Hotkeys,
+    Settings. Weapons menu lists every base weapon **and its Pack-a-Punch
+    upgraded variant** as selectable entries.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, max ammo, notarget, fast_restart, quick console)
     and verified-profile memory actions with honest `Unavailable` status when
     a build offset is not yet verified.
   - Configurable hotkeys with click-to-capture, conflict indicators,
     filtering and immediate INI persistence.
-  - JetBrains Mono Nerd Font UI when `ttf-jetbrains-mono-nerd` is installed.
+  - JetBrains Mono Nerd Font UI; Red Dot (classic lobby) default theme.
 - **Documentation**
   - Original external process-memory reader plan and tasks.
   - Architecture, build/run/install, hotkey and cheat references.
