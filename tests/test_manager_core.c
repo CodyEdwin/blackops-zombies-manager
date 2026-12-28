@@ -76,7 +76,8 @@ static char *make_fake_game_dir(void)
     g_assert_cmpint(g_mkdir_with_parents(zone, 0755), ==, 0);
     const char *files[] = {
         "zombie_theater.ff", "zombie_pentagon.ff", "zombietron.ff",
-        "zombie_custom_test.ff", "common_zombie.ff", "not_a_map.txt"
+        "zombie_coast.ff", "zombie_coast_patch.ff", "zombie_custom_test.ff",
+        "common_zombie.ff", "not_a_map.txt"
     };
     for (guint i = 0; i < G_N_ELEMENTS(files); ++i) {
         char *p = g_build_filename(zone, files[i], NULL);
@@ -154,6 +155,20 @@ static void test_config_defaults_and_parse(void)
         "overlay_scale=1.5\n"
         "overlay_opacity=9.0\n" /* clamped to 1.0 */
         "show_fps=yes\n"
+        "[aimbot]\n"
+        "aimbot_enabled=1\n"
+        "aimbot_ads_only=0\n"
+        "aimbot_headshot=0\n"
+        "aimbot_fov=33.5\n"
+        "aimbot_max_distance=1234\n"
+        "aimbot_smoothing=0.75\n"
+        "[esp]\n"
+        "esp_enabled=yes\n"
+        "esp_boxes=0\n"
+        "esp_health=1\n"
+        "esp_distance=0\n"
+        "esp_snaplines=1\n"
+        "esp_max_distance=2345\n"
         "[hotkeys]\n"
         "toggle_menu=F8\n"
         "god_mode=Ctrl+G\n"
@@ -174,6 +189,18 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpfloat_with_epsilon(cfg->overlay_scale, 1.5, 0.001);
     g_assert_cmpfloat_with_epsilon(cfg->overlay_opacity, 1.0, 0.001);
     g_assert_true(cfg->show_fps);
+    g_assert_true(cfg->aimbot_enabled);
+    g_assert_false(cfg->aimbot_ads_only);
+    g_assert_false(cfg->aimbot_headshot);
+    g_assert_cmpfloat_with_epsilon(cfg->aimbot_fov, 33.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->aimbot_max_distance, 1234.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->aimbot_smoothing, 0.75, 0.001);
+    g_assert_true(cfg->esp_enabled);
+    g_assert_false(cfg->esp_boxes);
+    g_assert_true(cfg->esp_health);
+    g_assert_false(cfg->esp_distance);
+    g_assert_true(cfg->esp_snaplines);
+    g_assert_cmpfloat_with_epsilon(cfg->esp_max_distance, 2345.0, 0.001);
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_TOGGLE_MENU), ==, "F8");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_GOD_MODE), ==, "Ctrl+G");
     /* Unspecified hotkey keeps its default. */
@@ -190,12 +217,22 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->inject_overlay = FALSE;
     cfg->show_fps = TRUE;
     cfg->overlay_opacity = 0.8;
+    cfg->aimbot_enabled = TRUE;
+    cfg->aimbot_fov = 28.0;
+    cfg->esp_enabled = TRUE;
+    cfg->esp_snaplines = TRUE;
     zm_config_set_hotkey(cfg, ZM_ACTION_GOD_MODE, "Shift+F1");
 
     char *text = zm_config_to_string(cfg);
     g_assert_nonnull(strstr(text, "game_dir=/tmp/game dir"));
     g_assert_nonnull(strstr(text, "inject_overlay=0"));
     g_assert_nonnull(strstr(text, "god_mode=Shift+F1"));
+    g_assert_nonnull(strstr(text, "[aimbot]"));
+    g_assert_nonnull(strstr(text, "aimbot_enabled=1"));
+    g_assert_nonnull(strstr(text, "aimbot_fov=28.0"));
+    g_assert_nonnull(strstr(text, "[esp]"));
+    g_assert_nonnull(strstr(text, "esp_enabled=1"));
+    g_assert_nonnull(strstr(text, "esp_snaplines=1"));
 
     ZmConfig *parsed = zm_config_new();
     GError *error = NULL;
@@ -205,6 +242,10 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_false(parsed->inject_overlay);
     g_assert_true(parsed->show_fps);
     g_assert_cmpfloat_with_epsilon(parsed->overlay_opacity, 0.8, 0.001);
+    g_assert_true(parsed->aimbot_enabled);
+    g_assert_cmpfloat_with_epsilon(parsed->aimbot_fov, 28.0, 0.001);
+    g_assert_true(parsed->esp_enabled);
+    g_assert_true(parsed->esp_snaplines);
     g_assert_cmpstr(zm_config_get_hotkey(parsed, ZM_ACTION_GOD_MODE), ==, "Shift+F1");
 
     /* Empty key resets to shared default; reset restores all defaults. */
@@ -285,6 +326,14 @@ static void test_maps_scan_and_detect(void)
     g_assert_nonnull(moon);
     g_assert_false(moon->installed);
     g_assert_true(moon->dlc);
+
+    /* Call of the Dead uses its retail zone name zombie_coast.ff, and patch
+     * overlays must never be exposed as separate maps. */
+    const ZmMapInfo *coast = zm_maps_find(reg, "zombie_coast");
+    g_assert_nonnull(coast);
+    g_assert_true(coast->installed);
+    g_assert_true(coast->dlc);
+    g_assert_null(zm_maps_find(reg, "zombie_coast_patch"));
 
     /* Unknown zombie_*.ff is discovered with prettified title. */
     const ZmMapInfo *custom = zm_maps_find(reg, "zombie_custom_test");

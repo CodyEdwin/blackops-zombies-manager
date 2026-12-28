@@ -99,10 +99,42 @@ launch (and the current prefix registry was updated for direct launches).
 `gst-libav`, `gst-plugins-ugly` and `gst-plugins-bad` were installed to
 resolve the `GStreamer doesn't support WMA decoding` warnings.
 
-## Memory research methodology (next targets)
+## Collection Edition build (DLC-capable, verified in v0.1.4)
 
-No player, points, round, perk, entity or position offsets are verified yet.
-The overlay's memory API and `signatures.hpp` are ready for them:
+The game installation was upgraded to the full **Call of Duty: Black Ops
+Collection Edition** data and executable (`BlackOps.exe` 8,099,608 bytes,
+2016 build; all zones and `main/iw_*.iwd` archives) so every Zombies DLC map
+is available. The following addresses were re-verified live in Kino der Toten
+and Ascension with that executable (image base `0x00400000`):
+
+| Target | Pattern / address | Notes |
+|--------|-------------------|-------|
+| `Cbuf_AddText` | VA `0x0049b930`, pattern `6A 35 E8 ? ? ? ? 8B 4C 24 0C 83 C4 04 8B D1 85 C9 74 1F 8A 01` | Unique in the Collection Edition; the legacy 2010 pattern is kept as a fallback in `game_bridge.cpp`. Verified: `map zombie_theater`, `map zombie_cosmodrome`, `god`, `give`. |
+| Entity array (`g_entities`) | VA `0x01A796F8` (immediate of `BE ?? ?? ?? ?? 7E 3A`) | 0x34C bytes per entity. `+0x18` feet pos, `+0xBE` type (16 = ET_ACTOR), `+0x110` bounding top, `+0x184` health, `+0x188` max health. |
+| Entity count | VA `0x01C0314C` (immediate of `03 F1 A3 ?? ?? ?? ??`) | Live values ~640–660 in Kino/Ascension. |
+| Refdef pointer variable | VA `0x02FF5354` (from `8B 11 A1 ?? ?? ?? ?? 89 90 ?? ?? ?? ??`) | Points at the cgame object. |
+| Refdef offset | `0x8C100` (from `55 89 90 08 C1 08 00` minus 8) | `x/y/width/height` at +0x00, `fov_x/y` (tan half-FOV) at +0x10, `vieworg` at +0x20, 3×3 view basis at +0x34 (`a` forward, `b` screen-x axis, `c` screen-y axis). |
+| View angles struct | cgame + `0x8A364`: pitch `+0x180`, yaw `+0x184` | The per-frame camera setup copies these into the refdef/matrix. |
+| Camera setup block | VA `0x0079413C`, pattern `C6 80 A0 44 0A 00 00 E8 ? ? ? ? D9 9E B4 9C 0A 00 83 C4 04 F6 45 0C 08` | Unique in the Collection Edition. A 5-byte jump is patched to a trampoline that substitutes the aimbot's pitch/yaw while active and executes the original `mov byte [eax+0xA44A0], 0` otherwise. |
+
+Verified world-to-screen projection (matches the rendered image and ESP boxes
+in live screenshots): `tx = dot(P-eye, b)`, `ty = dot(P-eye, c)`,
+`tz = dot(P-eye, a)`; `sx = cx*(1 - (tx/fov_x)/tz)`,
+`sy = cy*(1 - (ty/fov_y)/tz)` for `tz > 0`.
+
+Aimbot aim math (verified to 0.00° angular error against live zombie entities):
+camera forward from angles is
+`(cos(pitch)*cos(yaw), cos(pitch)*sin(yaw), -sin(pitch))` with pitch positive
+looking down and yaw in `[0, 360)`. For a direction `d` from the camera eye to
+the target: `yaw = atan2(dy, dx)`, `pitch = atan2(-dz, hypot(dx, dy))`.
+Smoothing is normalised to 60 Hz (`1 - (1-alpha)^(dt*60)`). The override is
+disabled whenever the lobby is open or the aim key (ADS: LT / right mouse)
+is not held in ADS-only mode.
+
+## Memory research methodology (remaining targets)
+
+No player points, round, perk, position or weapon-loadout offsets are
+verified yet. The overlay's memory API and `signatures.hpp` are ready for them:
 
 1. Launch Kino der Toten via the manager and attach a scanner to the Wine
    process (or add a temporary scan helper to the overlay).
@@ -119,12 +151,17 @@ The overlay's memory API and `signatures.hpp` are ready for them:
 6. Update this document with each verified offset, pattern and validation
    evidence.
 
-## Current status in v0.1.0
+## Current status in v0.1.4
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
-  implemented and verified in-game.
+  implemented and verified in-game on the Collection Edition build.
 - Console-backed actions: available and working (`god` verified; others use
   the same verified `Cbuf_AddText` path).
-- Memory-backed actions (points, round, teleport, weapon-loadout override,
-  perk grant, zombie entity controls): reported `Unavailable` until verified
-  offsets are added. No guesses are written to game memory.
+- **World / ESP / aimbot:** entity list, entity count, refdef and camera view
+  angles are verified and working. **ESP** boxes/health/distance/snaplines and
+  the **Aimbot** (head/chest selection, FOV cone, ADS gating, smoothing,
+  camera override hook) are live-verified in Kino der Toten, including hits
+  and kills while locked.
+- Remaining memory-backed actions (points, round, teleport, weapon-loadout
+  override, perk grant, zombie entity controls): reported `Unavailable` until
+  verified offsets are added. No guesses are written to game memory.

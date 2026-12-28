@@ -77,6 +77,20 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->overlay_opacity = 0.82;
     cfg->show_fps = FALSE;
 
+    cfg->aimbot_enabled = FALSE;
+    cfg->aimbot_ads_only = TRUE;
+    cfg->aimbot_headshot = TRUE;
+    cfg->aimbot_fov = 20.0;
+    cfg->aimbot_max_distance = 800.0;
+    cfg->aimbot_smoothing = 0.35;
+
+    cfg->esp_enabled = FALSE;
+    cfg->esp_boxes = TRUE;
+    cfg->esp_health = TRUE;
+    cfg->esp_distance = TRUE;
+    cfg->esp_snaplines = FALSE;
+    cfg->esp_max_distance = 1500.0;
+
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         const char *def = zm_hotkey_default_key((ZmActionId)i);
         replace_string(&cfg->hotkeys[i], def);
@@ -189,6 +203,34 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         cfg->overlay_opacity = CLAMP(v, 0.50, 1.00);
     } else if (strcmp(key, "show_fps") == 0) {
         cfg->show_fps = zm_config_parse_bool(value, cfg->show_fps);
+    } else if (strcmp(key, "aimbot_enabled") == 0) {
+        cfg->aimbot_enabled = zm_config_parse_bool(value, cfg->aimbot_enabled);
+    } else if (strcmp(key, "aimbot_ads_only") == 0) {
+        cfg->aimbot_ads_only = zm_config_parse_bool(value, cfg->aimbot_ads_only);
+    } else if (strcmp(key, "aimbot_headshot") == 0) {
+        cfg->aimbot_headshot = zm_config_parse_bool(value, cfg->aimbot_headshot);
+    } else if (strcmp(key, "aimbot_fov") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_fov);
+        cfg->aimbot_fov = CLAMP(v, 2.0, 90.0);
+    } else if (strcmp(key, "aimbot_max_distance") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_max_distance);
+        cfg->aimbot_max_distance = CLAMP(v, 50.0, 3000.0);
+    } else if (strcmp(key, "aimbot_smoothing") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_smoothing);
+        cfg->aimbot_smoothing = CLAMP(v, 0.02, 1.0);
+    } else if (strcmp(key, "esp_enabled") == 0) {
+        cfg->esp_enabled = zm_config_parse_bool(value, cfg->esp_enabled);
+    } else if (strcmp(key, "esp_boxes") == 0) {
+        cfg->esp_boxes = zm_config_parse_bool(value, cfg->esp_boxes);
+    } else if (strcmp(key, "esp_health") == 0) {
+        cfg->esp_health = zm_config_parse_bool(value, cfg->esp_health);
+    } else if (strcmp(key, "esp_distance") == 0) {
+        cfg->esp_distance = zm_config_parse_bool(value, cfg->esp_distance);
+    } else if (strcmp(key, "esp_snaplines") == 0) {
+        cfg->esp_snaplines = zm_config_parse_bool(value, cfg->esp_snaplines);
+    } else if (strcmp(key, "esp_max_distance") == 0) {
+        double v = parse_double_fallback(value, cfg->esp_max_distance);
+        cfg->esp_max_distance = CLAMP(v, 100.0, 4000.0);
     }
     /* Unknown keys are deliberately ignored for forwards compatibility. */
 }
@@ -234,6 +276,11 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
             apply_general(cfg, key, value);
         } else if (g_ascii_strcasecmp(section, "overlay") == 0) {
             apply_general(cfg, key, value);
+        } else if (g_ascii_strcasecmp(section, "aimbot") == 0 ||
+                   g_ascii_strcasecmp(section, "esp") == 0) {
+            /* Aimbot/ESP keys are prefixed (aimbot_* / esp_*) and share the
+             * generic key/value handler with the other overlay settings. */
+            apply_general(cfg, key, value);
         }
     }
     g_strfreev(lines);
@@ -268,6 +315,22 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "overlay_scale=%.2f\n", cfg->overlay_scale);
     g_string_append_printf(s, "overlay_opacity=%.2f\n", cfg->overlay_opacity);
     g_string_append_printf(s, "show_fps=%d\n\n", cfg->show_fps ? 1 : 0);
+
+    g_string_append(s, "[aimbot]\n");
+    g_string_append_printf(s, "aimbot_enabled=%d\n", cfg->aimbot_enabled ? 1 : 0);
+    g_string_append_printf(s, "aimbot_ads_only=%d\n", cfg->aimbot_ads_only ? 1 : 0);
+    g_string_append_printf(s, "aimbot_headshot=%d\n", cfg->aimbot_headshot ? 1 : 0);
+    g_string_append_printf(s, "aimbot_fov=%.1f\n", cfg->aimbot_fov);
+    g_string_append_printf(s, "aimbot_max_distance=%.0f\n", cfg->aimbot_max_distance);
+    g_string_append_printf(s, "aimbot_smoothing=%.2f\n\n", cfg->aimbot_smoothing);
+
+    g_string_append(s, "[esp]\n");
+    g_string_append_printf(s, "esp_enabled=%d\n", cfg->esp_enabled ? 1 : 0);
+    g_string_append_printf(s, "esp_boxes=%d\n", cfg->esp_boxes ? 1 : 0);
+    g_string_append_printf(s, "esp_health=%d\n", cfg->esp_health ? 1 : 0);
+    g_string_append_printf(s, "esp_distance=%d\n", cfg->esp_distance ? 1 : 0);
+    g_string_append_printf(s, "esp_snaplines=%d\n", cfg->esp_snaplines ? 1 : 0);
+    g_string_append_printf(s, "esp_max_distance=%.0f\n\n", cfg->esp_max_distance);
 
     g_string_append(s, "[hotkeys]\n");
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {

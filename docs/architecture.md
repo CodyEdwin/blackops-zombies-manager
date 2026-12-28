@@ -81,7 +81,10 @@ native Linux binary and the Windows-specific code stays in one small C module.
 | `cheats.[ch]pp` | Modular registry of actions grouped by category; each entry has id, label, description, default hotkey, type and handler. |
 | `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling, cursor management and font loading (embedded RCDATA fonts for the classic lobby). |
 | `overlay_fonts.hpp` | Accessors for the loaded title/UI/small fonts shared between `overlay.cpp` and the menu. |
-| `mod_menu.[ch]pp` | Reference-matched lobby layout (header bar, centered rows, submenus) and compact form controls for every category, hotkey search/filter, notifications/toasts. |
+| `mod_menu.[ch]pp` | Reference-matched lobby layout (header bar, centered rows, submenus) and compact form controls for every category (including Aimbot and ESP), hotkey search/filter, notifications/toasts. |
+| `world.[ch]pp` | Pattern-resolved cgame/entity/refdef addresses, per-frame camera + zombie snapshot, world-to-screen projection. |
+| `aimbot.[ch]pp` | Target scoring inside the FOV cone, smooth aim math, ADS/always gating and the in-process camera angle override trampoline. |
+| `esp.[ch]pp` | Background draw-list boxes, health/distance labels, snaplines and the aimbot FOV ring. |
 | `modmenu.rc` | Win32 resource script embedding `assets/fonts/AlegreyaSans-{Regular,Bold}.ttf` into the DLL. |
 | `hooks.[ch]pp` | IAT `Direct3DCreate9` hook, `IDirect3D9::CreateDevice` wrapper, device/swap-chain Present/Reset vtable patches. |
 
@@ -139,6 +142,28 @@ native Linux binary and the Windows-specific code stays in one small C module.
     held on the first frame after reopening. Hover selection is ignored for
     the first 250ms after opening and until the pointer actually moves, so the
     centred Wine cursor cannot steal the selection on open.
+11. **ESP / aimbot pipeline (every Present frame, lobby open or closed):**
+    `GameWorld::update()` resolves the cgame object (static pointer variable
+    from the refdef signature), reads the refdef camera basis/FOV/origin and
+    scans the live `g_entities` array for health > 0 ET_ACTOR zombies.
+    `Aimbot::update()` filters zombies by distance and angular distance to the
+    crosshair, converts the chosen target direction to pitch/yaw and smooths
+    it (60 Hz-normalised factor). When active it writes the shared
+    `g_zm_aim` pitch/yaw and sets the active flag; a trampoline patched into
+    the engine's per-frame camera setup (VA `0x0079413C`, verified pattern)
+    copies those angles into the view struct immediately before the refdef
+    view matrix is built, so mouse/controller input cannot race the override.
+    The trampoline executes the original instruction and passes through when
+    inactive. `Esp::draw()` renders boxes/labels on ImGui's background draw
+    list; the ImGui frame is rendered whenever the lobby is open or ESP is
+    enabled, but WndProc input capture and cursor release stay tied to the
+    lobby only.
+12. **Configuration:** `[aimbot]` and `[esp]` sections in `config.ini`
+    (prefixed keys `aimbot_*` / `esp_*`). The overlay persists them
+    surgically with `config_save_vision()`; the manager's `ZmConfig` parses
+    and re-serialises the same fields so saving settings there never drops
+    aimbot/ESP preferences. Defaults keep both features off until enabled in
+    the in-game Aimbot / ESP menus.
 
 #### Cheat/action model
 

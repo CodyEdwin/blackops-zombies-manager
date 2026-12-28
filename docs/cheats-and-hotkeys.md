@@ -115,6 +115,32 @@ clickable so they can explain why the action is unavailable.
 - Saved slot coordinates are shown when present; manual **X / Y / Z** fields
   and **Apply Coordinates** become active once the offset exists.
 
+### Aimbot Modifications
+
+- **Enable Aimbot** — master toggle (persisted in `[aimbot]`).
+- **Aim Mode** — `ADS Only` (default: tracks while holding aim down sights:
+  controller **LT** or **right mouse**) or `Always On`.
+- **Target Bone** — `Head` (default) or `Chest`.
+- **Aim FOV** — half-angle cone around the crosshair (2–90°, default 25°).
+  A red ring shows the active cone while the aimbot is enabled.
+- **Max distance** — 1.5–75 m (default 30 m); farther zombies are ignored.
+- **Smoothing** — 0.02–1.00 per 60 Hz frame (default 0.50; 1.00 = instant).
+- Target selection scores every alive ET_ACTOR zombie inside the cone by
+  angular distance to the crosshair and smoothly steers the camera view
+  angles toward the chosen bone. The override is cleared while the lobby is
+  open or when idle in ADS-only mode.
+- Status line shows the hook state and the locked target index/angle/distance.
+
+### ESP / Visuals
+
+- **Enable ESP** — draws markers over live zombies while playing (the lobby
+  does not need to be open) and while the lobby is open.
+- **Boxes** — 2D boxes projected from feet ↔ head bounding points.
+- **Health Text** — current health (e.g. `150 HP`) above each box.
+- **Distance Text** — distance in metres below each box.
+- **Snaplines** — optional line from the bottom-centre of the screen.
+- **Max ESP distance** — 4–100 m (default 50 m).
+
 ### Hotkeys
 
 - **Reset All Hotkeys To Defaults** row.
@@ -137,12 +163,18 @@ clickable so they can explain why the action is unavailable.
 ## Implementation status and honesty
 
 - **Console-backed actions** are executed in-process through the engine's
-  `Cbuf_AddText` function, resolved by a unique byte-pattern scan for this
-  build (`0x50e650`, cdecl `Cbuf_AddText(0, text)`). Commands need the game's
-  developer console enabled (`monkeytoy=0`); the launcher offers that option
-  and forces it on for direct map starts. `sv_cheats 1` is submitted once
-  automatically before the first cheat command. Verified in-game: `map
-  zombie_theater` and `god` (HUD shows `godmode ON`).
+  `Cbuf_AddText` function, resolved by a unique byte-pattern scan
+  (Collection Edition build: `0x49b930`; legacy 2010 build: `0x50e650`,
+  cdecl `Cbuf_AddText(0, text)`). Commands need the game's developer console
+  enabled (`monkeytoy=0`); the launcher offers that option and forces it on
+  for direct map starts. `sv_cheats 1` is submitted automatically before the
+  first cheat command. Verified in-game: `map zombie_theater`,
+  `map zombie_cosmodrome` and `god` (HUD shows `godmode ON`).
+- **ESP / aimbot memory targets** (Collection Edition build, verified live in
+  Kino der Toten and Ascension): entity array `0x01A796F8`, entity count
+  `0x01C0314C`, cgame pointer variable `0x02FF5354` + refdef `0x8C100`, camera
+  setup hook at `0x0079413C`; see `docs/offset-research.md` for the patterns
+  and struct layout.
 - **Console action list:** God mode (`god`), Noclip (`noclip`), Max ammo
   (`give ammo`), Give weapon / Pack-a-Punch (`give <id>` / `give
   <id>_upgraded_zm`), Upgraded starter pack and wonder pack sequences, Zombies

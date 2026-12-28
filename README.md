@@ -48,9 +48,21 @@ anti-cheat.
     cursor never steals the selection on open.
   - Submenus use the same red header bar and centered clickable rows: Player
     Modifications, Weapons Menu, Zombie Modifications, Round Modifications,
-    Perk Modifications, Teleport Menu, Hotkeys, Settings, plus a Back row.
-    The Weapons list pairs every base weapon with its Pack-a-Punch
-    `(Upgraded)` variant; clicking a row gives it immediately.
+    Perk Modifications, Teleport Menu, **Aimbot Modifications**, **ESP /
+    Visuals**, Hotkeys, Settings, plus a Back row. The Weapons list pairs
+    every base weapon with its Pack-a-Punch `(Upgraded)` variant; clicking a
+    row gives it immediately.
+  - **ESP / Visuals**: red target boxes with health, distance and optional
+    snaplines over every live zombie, projected through the live camera. Can
+    stay on while playing with the lobby closed.
+  - **Aimbot**: picks the zombie closest to the crosshair inside the FOV cone
+    (configurable FOV, max distance and smoothing; head or chest target) and
+    smoothly steers the camera through a verified view-angle hook. Default
+    mode only engages while aiming down sights (LT / right mouse); can be
+    switched to Always On.
+  - **DLC maps**: the installation now carries the full Collection Edition
+    data (all zones + IWAD archives), so Ascension, Call of the Dead,
+    Shangri-La, Moon and the Rezurrection maps are detected and playable.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
     console) and verified-profile memory actions with honest `Unavailable`
@@ -70,9 +82,13 @@ anti-cheat.
 |---|---|
 | ![Manager Play page](docs/images/manager-play.png) | ![Manager Settings](docs/images/manager-settings.png) |
 
-| In-game lobby (main list) | Weapons menu (upgraded variants) | Console cheat verified (`god`) |
+| In-game lobby (main list) | Weapons menu (upgraded variants) | Aimbot settings |
 |---|---|---|
-| ![Overlay](docs/images/overlay-menu.png) | ![Weapons menu](docs/images/overlay-weapons.png) | ![God mode](docs/images/godmode-on.png) |
+| ![Overlay](docs/images/overlay-menu.png) | ![Weapons menu](docs/images/overlay-weapons.png) | ![Aimbot menu](docs/images/overlay-aimbot.png) |
+
+| ESP settings | Console cheat verified (`god`) | ESP + aimbot in-game |
+|---|---|---|
+| ![ESP menu](docs/images/overlay-esp.png) | ![God mode](docs/images/godmode-on.png) | ![ESP and aimbot](docs/images/esp-aimbot-ingame.png) |
 
 ## Quick start
 
@@ -101,7 +117,15 @@ The default Wine prefix is `~/.wine` and the default game directory is:
 ~/.wine/drive_c/Program Files (x86)/Activision/Call of Duty - Black Ops
 ```
 
-Both can be changed in the launcher's **Settings** tab or via CLI flags.
+All Zombies DLC maps require the full Collection Edition game data in that
+directory: the updated `BlackOps.exe`, the complete `zone/` tree (including
+`zombie_cosmodrome.ff` Ascension, `zombie_coast.ff` Call of the Dead,
+`zombie_temple.ff` Shangri-La, `zombie_moon.ff` Moon, the Rezurrection
+`zombie_cod5_*` maps and their `en_zombie_*.ff` English zones) and the full
+`main/iw_*.iwd` archive set. The manager detects every DLC map as soon as its
+zone file is present; `*_patch.ff` overlay zones are ignored as map entries.
+
+Both paths can be changed in the launcher's **Settings** tab or via CLI flags.
 
 ## Repository layout
 

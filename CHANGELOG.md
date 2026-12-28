@@ -4,6 +4,57 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.4] - 2026-12-28
+
+### Added — Aimbot + ESP and DLC maps
+
+- **Full DLC map support**: the game installation was upgraded to the full
+  Collection Edition data (updated `BlackOps.exe`, complete `zone/` tree with
+  every DLC zombie zone + English localization, and all `main/iw_*.iwd`
+  archives). The manager now detects all eight DLC maps; Call of the Dead
+  uses its retail zone name `zombie_coast.ff` (id `zombie_coast`) and
+  `*_patch.ff` overlay zones are ignored instead of showing up as fake maps.
+  Ascension (`zombie_cosmodrome`) was loaded and played live to verify.
+- **New Aimbot Menu** (Player list now has 10 entries): Enable toggle, Aim
+  Mode `ADS Only` (LT / right mouse) or `Always On`, target bone `Head` or
+  `Chest`, FOV half-angle (2–90°), max distance and smoothing sliders.
+  Selection filters alive ET_ACTOR zombies by distance and picks the smallest
+  angular distance to the crosshair; the camera is smoothly steered through
+  an in-process override hook at the engine's per-frame camera setup block
+  (`0x0079413C`, pattern-resolved, unique on the Collection Edition build).
+  Verified live: 0.00° angular error on the target while ADS is held, idle
+  camera untouched when ADS is released, and shots hit/killed zombies while
+  locked.
+- **New ESP / Visuals Menu**: Enable, Boxes, Health Text, Distance Text,
+  Snaplines and Max ESP distance. Red boxes/labels are projected through the
+  live refdef camera basis and drawn even while playing with the lobby
+  closed; a red FOV ring shows the aimbot capture cone. Verified live against
+  visible zombies in Kino der Toten.
+- **World snapshot module** (`world.cpp`): pattern-resolved `g_entities`
+  (`0x01A796F8`), entity count (`0x01C0314C`), cgame pointer (`0x02FF5354` +
+  refdef `0x8C100`) and camera basis/FOV/origin reads; safe bounds-checked
+  entity walk; world-to-screen projection.
+- **Config persistence**: new `[aimbot]` and `[esp]` sections in `config.ini`
+  with prefixed keys (`aimbot_*`, `esp_*`), saved surgically by the overlay
+  and round-tripped by the manager so manager saves never drop them.
+  Defaults keep both features disabled until enabled in their menus.
+
+### Changed
+
+- Console bridge now resolves `Cbuf_AddText` on the Collection Edition build
+  at `0x0049B930` with a new unique pattern, keeping the legacy 2010 pattern
+  as a fallback.
+- Version bumped to v0.1.4.
+
+### Fixed
+
+- DLC maps failed with missing image/script errors when only zone files were
+  copied; the complete Collection Edition `main/iw_*.iwd` and executable set
+  resolves those dependencies.
+- Map scanner no longer lists `zombie_*_patch.ff` files as standalone maps.
+
+[0.1.4]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.4
+
 ## [0.1.3] - 2026-12-28
 
 ### Changed — complete visual match to the EnCoReV8 lobby reference

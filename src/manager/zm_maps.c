@@ -47,9 +47,10 @@ static const KnownMap ZM_KNOWN_MAPS[] = {
     { "zombie_cod5_factory", "Der Riese",
       "The Waffenfabrik with teleporters and the Pack-a-Punch machine.",
       "zombie_cod5_factory.ff", "DLC · Rezurrection", TRUE },
-    { "zombie_lighthouse", "Call of the Dead",
+    /* Call of the Dead ships as zombie_coast.ff on PC (its internal name). */
+    { "zombie_coast", "Call of the Dead",
       "Frozen Siberian lighthouse with George A. Romero and scavenger hunts.",
-      "zombie_lighthouse.ff", "DLC · Escalation", TRUE },
+      "zombie_coast.ff", "DLC · Escalation", TRUE },
     { "zombie_temple", "Shangri-La",
       "Jungle temple with minecarts, monkeys and the focusing stone.",
       "zombie_temple.ff", "DLC · Annihilation", TRUE },
@@ -193,6 +194,11 @@ gboolean zm_maps_scan(ZmMapRegistry *reg, const char *game_dir)
     const char *entry = NULL;
     while ((entry = g_dir_read_name(dir)) != NULL) {
         if (!file_has_zone_suffix(entry)) {
+            continue;
+        }
+        /* Patch overlays (<map>_patch.ff) are loaded automatically alongside
+         * their base zone; they are not playable maps themselves. */
+        if (g_str_has_suffix(entry, "_patch.ff")) {
             continue;
         }
         gboolean matched = FALSE;

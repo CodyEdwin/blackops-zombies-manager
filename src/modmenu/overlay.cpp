@@ -14,14 +14,17 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 
+#include "aimbot.hpp"
 #include "cheats.hpp"
 #include "config.hpp"
+#include "esp.hpp"
 #include "font_resources.h"
 #include "game_bridge.hpp"
 #include "hotkeys.hpp"
 #include "log.hpp"
 #include "mod_menu.hpp"
 #include "overlay_fonts.hpp"
+#include "world.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -52,6 +55,9 @@ struct AppState {
     ZMConfig cfg;
     HotkeyManager hotkeys;
     GameBridge bridge;
+    GameWorld world;
+    Aimbot aimbot;
+    Esp esp;
     std::unique_ptr<Cheats> cheats;
     std::unique_ptr<ModMenu> menu;
 
@@ -568,8 +574,11 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
 
     g_app.hotkeys.init(&g_app.cfg);
     g_app.bridge.init(&g_app.cfg, hwnd);
+    g_app.world.resolve();
+    g_app.aimbot.init();
     g_app.cheats = std::make_unique<Cheats>(&g_app.bridge);
-    g_app.menu = std::make_unique<ModMenu>(*g_app.cheats, g_app.hotkeys, g_app.cfg, g_app.bridge);
+    g_app.menu = std::make_unique<ModMenu>(*g_app.cheats, g_app.hotkeys, g_app.cfg,
+                                           g_app.bridge, &g_app.aimbot);
     mod_menu_apply_style(g_app.cfg);
 
     SetLastError(0);
@@ -701,8 +710,14 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         g_app.prev_toggle_gesture = gesture;
     }
 
+    /* Refresh the live camera/entity snapshot and run aim assist every frame,
+     * even while the lobby is closed. The aimbot only writes the shared aim
+     * override while active; it is cleared while the menu is open. */
+    g_app.world.update();
+    g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu);
+
+    static bool logged_first_frame = false;
     if (g_app.show_menu) {
-        static bool logged_first_frame = false;
         if (!g_app.menu_pause_sent) {
             /* Pause the single-player simulation while the overlay is open so
              * the cursor/controller can be used freely and zombies do not
@@ -715,27 +730,35 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
             ZM_LOG_INFO("Menu opened: pause command %s", r.ok ? "submitted" : "failed");
             g_app.menu_pause_sent = r.ok;
         }
-        update_cursor(true);
+    } else if (g_app.menu_pause_sent) {
+        /* Toggle pause again to resume the match when the menu closes. */
+        ActionResult r = g_app.bridge.execute_console("pause", false);
+        ZM_LOG_INFO("Menu closed: resume command %s", r.ok ? "submitted" : "failed");
+        g_app.menu_pause_sent = false;
+    }
+    update_cursor(g_app.show_menu);
+
+    /* ESP needs ImGui frames even with the lobby closed (no input is routed
+     * to ImGui or captured from the game while show_menu is false). */
+    const bool esp_visible = g_app.cfg.esp_enabled && g_app.world.state().valid;
+    if (g_app.show_menu || esp_visible) {
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        g_app.menu->draw(g_app.show_menu);
+        if (esp_visible) {
+            g_app.esp.draw(g_app.world.state(), g_app.cfg);
+        }
+        if (g_app.show_menu && g_app.menu) {
+            g_app.menu->draw(g_app.show_menu);
+        }
         /* Render() finalises the frame and populates GetDrawData(). Calling
          * EndFrame() alone would leave GetDrawData() null. */
         ImGui::Render();
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-        if (!logged_first_frame) {
+        if (!logged_first_frame && g_app.show_menu) {
             logged_first_frame = true;
             ZM_LOG_INFO("First overlay frame rendered successfully");
         }
-    } else {
-        if (g_app.menu_pause_sent) {
-            /* Toggle pause again to resume the match when the menu closes. */
-            ActionResult r = g_app.bridge.execute_console("pause", false);
-            ZM_LOG_INFO("Menu closed: resume command %s", r.ok ? "submitted" : "failed");
-            g_app.menu_pause_sent = false;
-        }
-        update_cursor(false);
     }
 }
 

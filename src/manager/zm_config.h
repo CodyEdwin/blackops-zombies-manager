@@ -27,6 +27,23 @@ typedef struct ZmConfig {
     double   overlay_opacity; /* 0.50 .. 1.00 */
     gboolean show_fps;        /* overlay FPS counter */
 
+    /* [aimbot] (edited in the in-game Aimbot tab; persisted so manager saves
+     * never drop them). */
+    gboolean aimbot_enabled;
+    gboolean aimbot_ads_only;
+    gboolean aimbot_headshot;
+    double   aimbot_fov;          /* 2 .. 90 degrees half-angle */
+    double   aimbot_max_distance; /* 50 .. 3000 world units */
+    double   aimbot_smoothing;    /* 0.02 .. 1.00 (1 = snap) */
+
+    /* [esp] (edited in the in-game ESP tab; persisted by the manager). */
+    gboolean esp_enabled;
+    gboolean esp_boxes;
+    gboolean esp_health;
+    gboolean esp_distance;
+    gboolean esp_snaplines;
+    double   esp_max_distance;    /* 100 .. 4000 world units */
+
     /* [hotkeys], one string per ZmActionId. Never NULL. */
     char    *hotkeys[ZM_ACTION_COUNT];
 } ZmConfig;

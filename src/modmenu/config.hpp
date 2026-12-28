@@ -24,6 +24,22 @@ struct ZMConfig {
     std::string theme = "reddot";
     bool        console_enabled = true;
 
+    /* [aimbot] (edited in the in-game Aimbot tab, persisted by the overlay). */
+    bool        aimbot_enabled = false;
+    bool        aimbot_ads_only = true;  /* only track while aiming down sights */
+    bool        aimbot_head = true;      /* true = head, false = chest */
+    double      aimbot_fov = 20.0;       /* half-angle cone around the crosshair */
+    double      aimbot_max_distance = 800.0;
+    double      aimbot_smoothing = 0.35; /* 1.0 = snap, lower = smoother */
+
+    /* [esp] (edited in the in-game ESP tab, persisted by the overlay). */
+    bool        esp_enabled = false;
+    bool        esp_boxes = true;
+    bool        esp_health = true;
+    bool        esp_distance = true;
+    bool        esp_snaplines = false;
+    double      esp_max_distance = 1500.0;
+
     void set_defaults();
 };
 
@@ -36,6 +52,8 @@ bool config_load(ZMConfig &cfg);
 /* Persist only the [hotkeys] section or the overlay/theme keys. */
 bool config_save_hotkeys(const ZMConfig &cfg);
 bool config_save_overlay(const ZMConfig &cfg);
+/* Persist [aimbot] and [esp] settings (surgical update, other keys kept). */
+bool config_save_vision(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

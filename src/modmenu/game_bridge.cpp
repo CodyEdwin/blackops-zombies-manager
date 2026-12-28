@@ -12,25 +12,37 @@
 namespace {
 
 /*
- * Byte pattern for Cbuf_AddText in the tested BlackOps.exe (image base
- * 0x400000, VA 0x0050e650). Disassembly:
+ * Byte pattern for Cbuf_AddText in the tested BlackOps.exe builds.
+ *
+ * Collection Edition build (image base 0x400000, VA 0x0049b930; ships with
+ * the DLC maps):
  *
  *   6A 35              push 0x35
  *   E8 xx xx xx xx     call _chkstk
- *   8B 44 24 0C        mov eax, [esp+0Ch]      ; text argument
- *   8A 08              mov cl, [eax]
+ *   8B 4C 24 0C        mov ecx, [esp+0Ch]      ; text argument
  *   83 C4 04           add esp, 4
- *   80 F9 70           cmp cl, 'p' / 'P1' command routing
- *   ...
+ *   8B D1              mov edx, ecx
+ *   85 C9              test ecx, ecx
+ *   74 1F              jz   ...
+ *   8A 01              mov al, [ecx]           ; 'p'/'P' + '0'/'1' routing
  *
- * Signature verified unique in the executable; docs/offset-research.md records
- * the function address and calling convention (cdecl, client 0, newline-ended
- * command). If the pattern is missing the console bridge reports unavailable
- * instead of guessing.
+ * Legacy 2010 build (VA 0x0050e650) used a slightly different register order:
+ *
+ *   6A 35 E8 xx xx xx xx 8B 44 24 0C 8A 08 83 C4 04
+ *   80 F9 70 74 05 80 F9 50 75 23 8A 48 01 80 F9 30 7C 1B
+ *
+ * Both signatures are verified unique in their executables; the first one
+ * that resolves is used. docs/offset-research.md records the addresses and
+ * calling convention (cdecl, client 0, newline-ended command). If neither
+ * matches, the console bridge reports unavailable instead of guessing.
  */
-const char *const kCbufAddTextPattern =
+const char *const kCbufAddTextPatterns[] = {
+    /* Collection Edition / DLC-capable build (2016). */
+    "6A 35 E8 ? ? ? ? 8B 4C 24 0C 83 C4 04 8B D1 85 C9 74 1F 8A 01",
+    /* Legacy 2010 base-game build. */
     "6A 35 E8 ? ? ? ? 8B 44 24 0C 8A 08 83 C4 04 "
-    "80 F9 70 74 05 80 F9 50 75 23 8A 48 01 80 F9 30 7C 1B";
+    "80 F9 70 74 05 80 F9 50 75 23 8A 48 01 80 F9 30 7C 1B"
+};
 
 void send_virtual_key(WORD vk)
 {
@@ -56,7 +68,13 @@ void GameBridge::init(ZMConfig *cfg, HWND hwnd)
     sv_cheats_enabled_ = false;
     cbuf_addtext_ = nullptr;
 
-    uintptr_t addr = mem::pattern_scan(kCbufAddTextPattern);
+    uintptr_t addr = 0;
+    for (const char *pattern : kCbufAddTextPatterns) {
+        addr = mem::pattern_scan(pattern);
+        if (addr != 0) {
+            break;
+        }
+    }
     if (addr != 0) {
         static_assert(sizeof(cbuf_addtext_) == sizeof(addr), "pointer size mismatch");
         std::memcpy(&cbuf_addtext_, &addr, sizeof(cbuf_addtext_));

@@ -6,7 +6,11 @@
 - `gcc`, `make`, `pkg-config`.
 - `mingw-w64-gcc` (32-bit `i686-w64-mingw32-g++`, `i686-w64-mingw32-gcc` and
   `i686-w64-mingw32-windres`, used to compile the embedded font resources).
-- Wine 9+ with a working Black Ops install in a Wine prefix.
+- The game installed in a Wine prefix. Base Kino/Five/Dead Ops work with the
+  original 2010 files; the Zombies **DLC maps require the Collection Edition
+  data set** (`zone/` DLC zones + `main/iw_*.iwd` archives + matching
+  `BlackOps.exe`). `docs/offset-research.md` lists the verified addresses for
+  that build.
 - X11 desktop for the GTK manager (XFCE is the tested environment).
 - Font: `ttf-jetbrains-mono-nerd` is recommended for the GTK manager; the
   in-game lobby ships its own embedded Alegreya Sans (SIL OFL) so it renders

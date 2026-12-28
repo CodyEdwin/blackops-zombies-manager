@@ -111,8 +111,11 @@ unvalidated buffer directly to a packed struct. Typical Zombies targets:
 - [ ] Persistent pointer-map file tied to executable build hash.
 
 ### Phase C — Struct and game model
-- [ ] Local player struct (origin, angles, health, points).
-- [ ] Zombie entity list walk with bounds checks.
+- [x] Local player struct (origin, angles, health, points) — camera origin,
+      view angles and entity-0 player origin verified for the Collection
+      Edition build (see `docs/offset-research.md`).
+- [x] Zombie entity list walk with bounds checks — verified live (Kino der
+      Toten, Ascension); drives ESP and aimbot.
 - [ ] Round counter, game state, perk flags, weapon/ammo model.
 - [ ] Read-only validation console (dump live values).
 

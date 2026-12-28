@@ -20,13 +20,16 @@
 #include "game_bridge.hpp"
 #include "hotkeys.hpp"
 
+class Aimbot;
+
 /* Reset the active ImGui style, colors and font scale for cfg.theme /
  * cfg.overlay_scale. Safe to call whenever theme or scale changes. */
 void mod_menu_apply_style(const ZMConfig &cfg);
 
 class ModMenu {
 public:
-    ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge);
+    ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge,
+            const Aimbot *aimbot = nullptr);
 
     /* Draw inside an existing ImGui frame. `show_menu` is set false when the
      * window's close button, controller B on the main list, or Escape on the
@@ -52,6 +55,7 @@ private:
     HotkeyManager &hotkeys_;
     ZMConfig &cfg_;
     GameBridge &bridge_;
+    const Aimbot *aimbot_ = nullptr;
 
     std::deque<Toast> toasts_;
     std::string hotkey_filter_;
@@ -99,6 +103,8 @@ private:
     void draw_round_tab();
     void draw_perks_tab();
     void draw_teleport_tab();
+    void draw_aimbot_tab();
+    void draw_esp_tab();
     void draw_hotkeys_tab();
     void draw_settings_tab();
     void draw_toasts();

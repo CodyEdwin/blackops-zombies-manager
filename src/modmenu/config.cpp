@@ -193,6 +193,20 @@ void ZMConfig::set_defaults()
     show_fps = false;
     theme = "reddot";
     console_enabled = true;
+
+    aimbot_enabled = false;
+    aimbot_ads_only = true;
+    aimbot_head = true;
+    aimbot_fov = 20.0;
+    aimbot_max_distance = 800.0;
+    aimbot_smoothing = 0.35;
+
+    esp_enabled = false;
+    esp_boxes = true;
+    esp_health = true;
+    esp_distance = true;
+    esp_snaplines = false;
+    esp_max_distance = 1500.0;
 }
 
 std::string config_default_path()
@@ -290,6 +304,40 @@ bool config_load(ZMConfig &cfg)
             } else if (iequals(key, "show_fps")) {
                 cfg.show_fps = parse_bool(value, cfg.show_fps);
             }
+        } else if (section == "aimbot") {
+            auto clampd = [](double v, double lo, double hi) {
+                return v < lo ? lo : (v > hi ? hi : v);
+            };
+            if (iequals(key, "aimbot_enabled")) {
+                cfg.aimbot_enabled = parse_bool(value, cfg.aimbot_enabled);
+            } else if (iequals(key, "aimbot_ads_only")) {
+                cfg.aimbot_ads_only = parse_bool(value, cfg.aimbot_ads_only);
+            } else if (iequals(key, "aimbot_headshot")) {
+                cfg.aimbot_head = parse_bool(value, cfg.aimbot_head);
+            } else if (iequals(key, "aimbot_fov")) {
+                cfg.aimbot_fov = clampd(std::atof(value.c_str()), 2.0, 90.0);
+            } else if (iequals(key, "aimbot_max_distance")) {
+                cfg.aimbot_max_distance = clampd(std::atof(value.c_str()), 50.0, 3000.0);
+            } else if (iequals(key, "aimbot_smoothing")) {
+                cfg.aimbot_smoothing = clampd(std::atof(value.c_str()), 0.02, 1.0);
+            }
+        } else if (section == "esp") {
+            auto clampd = [](double v, double lo, double hi) {
+                return v < lo ? lo : (v > hi ? hi : v);
+            };
+            if (iequals(key, "esp_enabled")) {
+                cfg.esp_enabled = parse_bool(value, cfg.esp_enabled);
+            } else if (iequals(key, "esp_boxes")) {
+                cfg.esp_boxes = parse_bool(value, cfg.esp_boxes);
+            } else if (iequals(key, "esp_health")) {
+                cfg.esp_health = parse_bool(value, cfg.esp_health);
+            } else if (iequals(key, "esp_distance")) {
+                cfg.esp_distance = parse_bool(value, cfg.esp_distance);
+            } else if (iequals(key, "esp_snaplines")) {
+                cfg.esp_snaplines = parse_bool(value, cfg.esp_snaplines);
+            } else if (iequals(key, "esp_max_distance")) {
+                cfg.esp_max_distance = clampd(std::atof(value.c_str()), 100.0, 4000.0);
+            }
         }
     }
     return true;
@@ -317,5 +365,32 @@ bool config_save_overlay(const ZMConfig &cfg)
                     { { "overlay_scale", scale },
                       { "overlay_opacity", opacity },
                       { "show_fps", cfg.show_fps ? "1" : "0" } }) && ok;
+    return ok;
+}
+
+bool config_save_vision(const ZMConfig &cfg)
+{
+    char fov[32];
+    char aim_dist[32];
+    char smooth[32];
+    char esp_dist[32];
+    snprintf(fov, sizeof(fov), "%.1f", cfg.aimbot_fov);
+    snprintf(aim_dist, sizeof(aim_dist), "%.0f", cfg.aimbot_max_distance);
+    snprintf(smooth, sizeof(smooth), "%.2f", cfg.aimbot_smoothing);
+    snprintf(esp_dist, sizeof(esp_dist), "%.0f", cfg.esp_max_distance);
+    bool ok = update_ini(cfg.path, "aimbot",
+                         { { "aimbot_enabled", cfg.aimbot_enabled ? "1" : "0" },
+                           { "aimbot_ads_only", cfg.aimbot_ads_only ? "1" : "0" },
+                           { "aimbot_headshot", cfg.aimbot_head ? "1" : "0" },
+                           { "aimbot_fov", fov },
+                           { "aimbot_max_distance", aim_dist },
+                           { "aimbot_smoothing", smooth } });
+    ok = update_ini(cfg.path, "esp",
+                    { { "esp_enabled", cfg.esp_enabled ? "1" : "0" },
+                      { "esp_boxes", cfg.esp_boxes ? "1" : "0" },
+                      { "esp_health", cfg.esp_health ? "1" : "0" },
+                      { "esp_distance", cfg.esp_distance ? "1" : "0" },
+                      { "esp_snaplines", cfg.esp_snaplines ? "1" : "0" },
+                      { "esp_max_distance", esp_dist } }) && ok;
     return ok;
 }

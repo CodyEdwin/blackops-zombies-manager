@@ -19,6 +19,7 @@
 
 #include "imgui.h"
 #include "imgui_stdlib.h"
+#include "aimbot.hpp"
 #include "log.hpp"
 #include "overlay_fonts.hpp"
 #include "zm_actions.h"
@@ -82,12 +83,13 @@ bool contains_ci(const std::string &haystack, const std::string &needle)
     return lower_copy(haystack).find(lower_copy(needle)) != std::string::npos;
 }
 
-constexpr int kTabCount = 8;
+constexpr int kTabCount = 10;
 
 /* Top-level lobby list; plain centered labels like the reference menu. */
 const char *const kMainItems[kTabCount] = {
     "Player Menu", "Weapons Menu", "Zombies Menu", "Round Menu",
-    "Perk Menu", "Teleport Menu", "Hotkeys", "Settings"
+    "Perk Menu", "Teleport Menu", "Aimbot Menu", "ESP Menu",
+    "Hotkeys", "Settings"
 };
 
 /* Submenu header titles (reference uses page titles such as "Main
@@ -95,7 +97,7 @@ const char *const kMainItems[kTabCount] = {
 const char *const kMenuTitles[kTabCount] = {
     "Player Modifications", "Weapons Menu", "Zombie Modifications",
     "Round Modifications", "Perk Modifications", "Teleport Menu",
-    "Hotkeys", "Settings"
+    "Aimbot Modifications", "ESP / Visuals", "Hotkeys", "Settings"
 };
 
 /* 900p reference geometry, measured from the EnCoReV8 capture (640x360 is
@@ -277,8 +279,9 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     ImGui::GetIO().FontGlobalScale = cfg.overlay_scale;
 }
 
-ModMenu::ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge)
-    : cheats_(cheats), hotkeys_(hotkeys), cfg_(cfg), bridge_(bridge)
+ModMenu::ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge,
+                 const Aimbot *aimbot)
+    : cheats_(cheats), hotkeys_(hotkeys), cfg_(cfg), bridge_(bridge), aimbot_(aimbot)
 {
 }
 
@@ -590,8 +593,10 @@ void ModMenu::draw_submenu(bool &show_menu)
         case 3: draw_round_tab(); break;
         case 4: draw_perks_tab(); break;
         case 5: draw_teleport_tab(); break;
-        case 6: draw_hotkeys_tab(); break;
-        case 7: draw_settings_tab(); break;
+        case 6: draw_aimbot_tab(); break;
+        case 7: draw_esp_tab(); break;
+        case 8: draw_hotkeys_tab(); break;
+        case 9: draw_settings_tab(); break;
         default: break;
         }
         ImGui::Spacing();
@@ -956,6 +961,114 @@ void ModMenu::draw_teleport_tab()
     ImGui::EndDisabled();
     note("Tip: save a slot on solid ground before testing teleport; writing bad coordinates "
          "can drop you out of the map.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Aimbot tab                                                                */
+/* ------------------------------------------------------------------------- */
+
+void ModMenu::draw_aimbot_tab()
+{
+    const float s = ui_scale();
+    if (lobby_row(cfg_.aimbot_enabled ? "Enable Aimbot (ON)" : "Enable Aimbot (OFF)")) {
+        cfg_.aimbot_enabled = !cfg_.aimbot_enabled;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.aimbot_ads_only ? "Aim Mode: ADS Only (LT / RMB)"
+                                       : "Aim Mode: Always On")) {
+        cfg_.aimbot_ads_only = !cfg_.aimbot_ads_only;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.aimbot_head ? "Target Bone: Head" : "Target Bone: Chest")) {
+        cfg_.aimbot_head = !cfg_.aimbot_head;
+        config_save_vision(cfg_);
+    }
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    note("Tracks the closest zombie inside the FOV cone and smoothly steers the "
+         "camera at the selected bone. Solo/offline only.");
+    ImGui::TextUnformatted("Aim FOV (half-angle)");
+    float fov = (float)cfg_.aimbot_fov;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##aimbot_fov", &fov, 2.0f, 90.0f, "%.0f deg")) {
+        cfg_.aimbot_fov = fov;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Max distance");
+    float max_m = (float)cfg_.aimbot_max_distance * 0.0254f;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##aimbot_dist", &max_m, 1.5f, 75.0f, "%.0f m")) {
+        cfg_.aimbot_max_distance = max_m / 0.0254f;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Smoothing (1.00 = instant)");
+    float smooth = (float)cfg_.aimbot_smoothing;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##aimbot_smooth", &smooth, 0.02f, 1.0f, "%.2f")) {
+        cfg_.aimbot_smoothing = smooth;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    if (aimbot_ != nullptr) {
+        ImGui::TextDisabled("Status: %s", aimbot_->status_text());
+    } else {
+        ImGui::TextDisabled("Status: aimbot module not attached");
+    }
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
+}
+
+/* ------------------------------------------------------------------------- */
+/* ESP tab                                                                   */
+/* ------------------------------------------------------------------------- */
+
+void ModMenu::draw_esp_tab()
+{
+    const float s = ui_scale();
+    if (lobby_row(cfg_.esp_enabled ? "Enable ESP (ON)" : "Enable ESP (OFF)")) {
+        cfg_.esp_enabled = !cfg_.esp_enabled;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_boxes ? "Boxes: ON" : "Boxes: OFF")) {
+        cfg_.esp_boxes = !cfg_.esp_boxes;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_health ? "Health Text: ON" : "Health Text: OFF")) {
+        cfg_.esp_health = !cfg_.esp_health;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_distance ? "Distance Text: ON" : "Distance Text: OFF")) {
+        cfg_.esp_distance = !cfg_.esp_distance;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_snaplines ? "Snaplines: ON" : "Snaplines: OFF")) {
+        cfg_.esp_snaplines = !cfg_.esp_snaplines;
+        config_save_vision(cfg_);
+    }
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    note("Draws red target boxes, health, distance and optional snaplines over live "
+         "zombies. Shows while playing and while the lobby is open.");
+    ImGui::TextUnformatted("Max ESP distance");
+    float esp_m = (float)cfg_.esp_max_distance * 0.0254f;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##esp_dist", &esp_m, 4.0f, 100.0f, "%.0f m")) {
+        cfg_.esp_max_distance = esp_m / 0.0254f;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }

@@ -94,7 +94,10 @@ MODMENU_SRCS := \
     src/modmenu/cheats.cpp \
     src/modmenu/hooks.cpp \
     src/modmenu/overlay.cpp \
-    src/modmenu/mod_menu.cpp
+    src/modmenu/mod_menu.cpp \
+    src/modmenu/world.cpp \
+    src/modmenu/aimbot.cpp \
+    src/modmenu/esp.cpp
 MODMENU_OBJS := $(patsubst src/modmenu/%.cpp,$(OBJ)/modmenu/%.o,$(MODMENU_SRCS))
 MODMENU_RES_OBJ := $(OBJ)/modmenu/modmenu_res.o
 
