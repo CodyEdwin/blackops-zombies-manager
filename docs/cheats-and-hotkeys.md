@@ -77,8 +77,6 @@ clickable so they can explain why the action is unavailable.
   Monkey Bomb.
 - **Click a weapon row** to give that exact weapon immediately via the console
   (`give <id>`); it also becomes the weapon used by the F5 hotkey.
-- **Refill Ammo Now** — console `give ammo`.
-- **Unlimited Ammo / Magazine Size** — described above.
 - **Give Upgraded Starter Pack** — queues `give m1911_upgraded_zm` and
   `give mp5k_upgraded_zm`.
 - **Give Ray Gun + Monkey Bombs** — queues `give ray_gun_zm` and
@@ -94,27 +92,61 @@ clickable so they can explain why the action is unavailable.
 - **Zombies Ignore Me (notarget)** — console `notarget` toggles zombie target
   acquisition.
 - **Quick Restart (fast_restart)** — console `fast_restart`.
-- **Kill All Zombies** — sets health to 0 on every alive ET_ACTOR entity in
-  the live entity array.
+- **Kill All Zombies** — deals lethal engine damage (`G_Damage`, see
+  `docs/offset-research.md`) to every alive ET_ACTOR entity. Verified live:
+  health drops to `-999`, death events fire, kill count and points update and
+  the round ends normally (previously v0.1.5 only zeroed the health field,
+  which left zombies active).
 - **Weaken Zombies To 1 HP** — sets health and max health to 1 on every alive
-  zombie.
+  zombie (verified live: five zombies at 1 HP).
 - **Freeze Zombies** — pins every alive zombie at its captured feet position
-  (origin and interpolated origin copies) every frame until turned off.
+  (origin and interpolated origin copies) every frame until turned off
+  (verified live: six zombies held identical coordinates for 2.5 s, then
+  moved again after toggling off).
 - Power-ups, "stop spawning" and health/damage multiplier sliders are not
   implemented yet (no verified offsets).
 
 ### Round Modifications
 
-- **Next Round** and **Set Round To Value** — read/write the round counter
-  once a verified pointer path is configured; currently report unavailable.
-- **Round value** input feeds *Set Round To Value*.
+- **Next Round (Finish Current Round)** (also F8) — finishes the current
+  round by killing every living zombie with real engine damage, then keeps
+  clearing same-round late spawns until the following round's zombies appear
+  (their base max health is strictly higher, up to the 1,000,000 cap), and
+  stops. Verified live: round 1 (150 HP) → round 2 (250 HP) with the new
+  zombies left alive. A live "Living zombies: N" count is shown.
+- **Directly setting an arbitrary round number is not supported**:
+  `level.round_number` is stored in the map-dependent GSC script-VM heap
+  (different addresses in Kino der Toten and Ascension, reused after
+  restarts), so no fixed address is safe to overwrite. The menu states this
+  instead of guessing.
 
 ### Perk Modifications
 
 - **Grant All Perks** plus one row per perk (Juggernog, Speed Cola, Quick
   Revive, Double Tap Root Beer, Stamin-Up, PhD Flopper, Mule Kick, Deadshot
-  Daiquiri). Perk ownership lives in engine structures, so these rows report
-  unavailable until verified perk-array offsets are added.
+  Daiquiri) and **Remove All Perks**. Rows show `(ON)` when the live perk bit
+  is set.
+- Mechanics: the overlay writes the two engine perk words at
+  `client + 0x4FC` and `client + 0x1B64` (two bits per perk, indexes taken
+  from the runtime specialty-name table), exactly what the engine's
+  `setperk` script method writes; `hasperk` reads the same bits. Juggernog
+  additionally sets max health to 160 (player entity `+0x184/+0x188` and
+  client `+0x1AC0`), Deadshot sets client flag bit 12 (`client + 0xE4`),
+  matching the script `give_perk`. Remove All Perks clears the eight perks,
+  the Deadshot flag and restores max health to 100.
+- While the lobby is closed, a compact colour-coded badge row (`JUG SPD QR
+  DT STA PHD MK DS`) is drawn at the bottom-left from the live bits so active
+  perks remain visible in-game.
+- Verified live: Grant All → all eight bits set (`0x3C33F0C3`), health
+  100 → 160, flags `0x1000`, every row `(ON)`; Remove All → bits 0, health
+  100; perks clear after death/restart.
+- Limits: the script-driven HUD perk icons are not created by this path (the
+  overlay badges stand in), and solo Quick Revive's extra life / revive
+  trigger belong to the GSC `give_perk` flow and are not set here. Gameplay
+  effects implemented in scripts/engine via `HasPerk` (Juggernog damage
+  resistance, Speed Cola reload, Double Tap bullet damage, Stamin-Up sprint,
+  PhD Flopper explosive/fall immunity, Mule Kick weapon limit, Deadshot
+  headshot bonus) read the same bits.
 
 ### Teleport Menu
 
@@ -202,13 +234,18 @@ clickable so they can explain why the action is unavailable.
     the clip at the configured Magazine Size. Turning it off restores normal
     consumption.
   - **Zombie entity controls** — live entity array `0x01A796F8` with count
-    `0x01C0314C`; Kill All (`+0x184` health → 0, verified), Weaken (health and
-    max health → 1) and Freeze (pins `+0x18`/`+0x11C` origins every frame).
-- **Still unverified** (reported `Unavailable`, never guessed): round counter,
-  perk grants, power-up spawning, stop-spawning, zombie health/damage
-  multipliers. See `docs/offset-research.md`. The full menu, status reporting,
-  toast feedback, hotkey capture and teleport slots always work even while
-  those rows are marked unavailable.
+    `0x01C0314C`; Kill All calls engine `G_Damage` (`0x005405C0`) with the
+    player as attacker and lethal damage (verified: health 150 → -999,
+    points/kills credited, round advanced), Weaken sets health and max health
+    to 1, Freeze pins `+0x18`/`+0x11C` origins every frame.
+  - **Perks** — engine client perk words at `client + 0x4FC` / `client +
+    0x1B64` (client pointer at player entity `+0x13C`), Juggernog max health
+    160, Deadshot client flag bit 12; verified live.
+- **Still not implemented** (stated in the menu, never guessed): arbitrary
+  round-number writes, power-up spawning, stop-spawning, zombie health/damage
+  multipliers. Next Round advances by finishing the current round instead.
+  See `docs/offset-research.md`. The full menu, status reporting, toast
+  feedback, hotkey capture and teleport slots always work.
 - **D3D9 hook details:** the `Direct3DCreate9` IAT entry is wrapped, the
   returned `IDirect3D9::CreateDevice` is intercepted, and the game's
   `IDirect3DDevice9` Reset/Present plus `IDirect3DSwapChain9::Present` vtable

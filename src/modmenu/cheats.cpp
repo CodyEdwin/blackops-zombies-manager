@@ -166,12 +166,20 @@ bool Cheats::points_supported() const
 
 bool Cheats::round_supported() const
 {
-    return bridge_ != nullptr && bridge_->round_available();
+    /* Advancing a round is done by finishing the current one: Kill All deals
+     * real engine damage, so the round script runs its normal end-of-round
+     * sequence and starts the next round. */
+    return bridge_ != nullptr && bridge_->kill_all_available();
 }
 
 bool Cheats::position_supported() const
 {
     return bridge_ != nullptr && bridge_->position_available();
+}
+
+bool Cheats::perks_supported() const
+{
+    return bridge_ != nullptr && bridge_->perks_available();
 }
 
 bool Cheats::console_supported() const
@@ -296,57 +304,70 @@ ActionResult Cheats::set_points(int value)
     return { true, msg };
 }
 
-ActionResult Cheats::read_round(int &out) const
-{
-    if (bridge_ == nullptr) {
-        return { false, "Game bridge not initialised" };
-    }
-    if (!bridge_->round_available()) {
-        return unavailable("Round");
-    }
-    if (!bridge_->read_round(out)) {
-        return { false, "Could not resolve the round counter" };
-    }
-    return { true, "Round read" };
-}
-
 ActionResult Cheats::next_round()
 {
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    if (!bridge_->round_available()) {
+    if (!bridge_->kill_all_available()) {
         return unavailable("Next round");
     }
-    int current = 0;
-    if (!bridge_->read_round(current)) {
-        return { false, "Could not resolve the round counter" };
+    const int alive = bridge_->alive_zombie_count();
+    if (alive <= 0) {
+        return { true, "No living zombies; the round is already ending" };
     }
-    if (!bridge_->write_round(current + 1)) {
-        return { false, "Failed to write the round counter" };
+    /* Remember the current wave's base (max) health. Any zombie of this round,
+     * including late spawns, has max health <= baseline; the following round's
+     * zombies have strictly higher max health (until the 1,000,000 cap).
+     * tick_finish_round() keeps clearing same-round spawns and stops when the
+     * next round's zombies appear. */
+    finish_baseline_hp_ = bridge_->alive_zombie_max_health();
+    finish_started_ms_ = GetTickCount();
+    finish_empty_since_ms_ = 0;
+    finish_round_pending_ = true;
+    const int killed = bridge_->kill_all_zombies();
+    if (killed <= 0) {
+        finish_round_pending_ = false;
+        return { false, "Could not finish the remaining zombies" };
     }
-    char msg[96];
-    snprintf(msg, sizeof(msg), "Round: %d -> %d", current, current + 1);
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Finishing round: killed %d zombie(s); clearing late spawns...", killed);
     return { true, msg };
 }
 
-ActionResult Cheats::set_round(int value)
+void Cheats::tick_finish_round()
 {
-    if (bridge_ == nullptr) {
-        return { false, "Game bridge not initialised" };
+    if (!finish_round_pending_ || bridge_ == nullptr) {
+        return;
     }
-    if (!bridge_->round_available()) {
-        return unavailable("Set round");
+    const unsigned long now = GetTickCount();
+    if (now - finish_started_ms_ > 45000ul) {
+        ZM_LOG_INFO("Next Round: timed out waiting for the next wave");
+        finish_round_pending_ = false;
+        return;
     }
-    if (value < 1) {
-        value = 1;
+    const int alive = bridge_->alive_zombie_count();
+    if (alive <= 0) {
+        if (finish_empty_since_ms_ == 0) {
+            finish_empty_since_ms_ = now;
+        }
+        return;
     }
-    if (!bridge_->write_round(value)) {
-        return { false, "Failed to write the round counter" };
+    const int max_hp = bridge_->alive_zombie_max_health();
+    const bool health_capped = finish_baseline_hp_ >= 1000000;
+    const bool new_round = health_capped
+        ? (finish_empty_since_ms_ != 0 && now - finish_empty_since_ms_ >= 2500ul)
+        : (max_hp > finish_baseline_hp_);
+    if (new_round) {
+        ZM_LOG_INFO("Next Round: next round started (zombie base health %d -> %d)",
+                    finish_baseline_hp_, max_hp);
+        finish_round_pending_ = false;
+        finish_empty_since_ms_ = 0;
+        return;
     }
-    char msg[96];
-    snprintf(msg, sizeof(msg), "Round set to %d", value);
-    return { true, msg };
+    /* Still the same round (late spawns / leftover zombies): keep clearing. */
+    bridge_->kill_all_zombies();
+    finish_empty_since_ms_ = 0;
 }
 
 ActionResult Cheats::give_weapon(const std::string &weapon_id, bool upgraded)
@@ -384,10 +405,22 @@ ActionResult Cheats::all_perks()
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    /* Perk state lives in engine structures rather than a stable console
-     * command; enable once verified offsets are added to signatures.hpp. */
-    return { false, "All perks unavailable: no verified perk state path for this build "
-                    "(use the console quick command if you know a working command)" };
+    if (!bridge_->perks_available()) {
+        return unavailable("Perks");
+    }
+    /* Writes the engine perk bits (client +0x4FC/+0x1B64) for all eight
+     * perks plus the Juggernog max-health and Deadshot client-flag side
+     * effects, mirroring the script give_perk() logic. */
+    int granted = bridge_->grant_all_perks();
+    if (granted <= 0) {
+        return { false, "Could not write perk state (stay in a match)" };
+    }
+    for (int i = 0; i < perk_count(); ++i) {
+        perk_active[i] = bridge_->has_perk(i);
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Granted %d perk(s)", granted);
+    return { true, msg };
 }
 
 ActionResult Cheats::grant_perk(const char *name)
@@ -395,8 +428,43 @@ ActionResult Cheats::grant_perk(const char *name)
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    (void)name;
-    return { false, "Individual perks unavailable: no verified perk state path for this build" };
+    int index = -1;
+    for (int i = 0; i < perk_count(); ++i) {
+        if (name != nullptr && std::strcmp(name, perk_name(i)) == 0) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return { false, "Unknown perk" };
+    }
+    if (!bridge_->perks_available()) {
+        return unavailable("Perk");
+    }
+    if (!bridge_->grant_perk(index)) {
+        return { false, "Could not write perk state (stay in a match)" };
+    }
+    perk_active[index] = true;
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Granted %s", name);
+    return { true, msg };
+}
+
+ActionResult Cheats::remove_perks()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    if (!bridge_->perks_available()) {
+        return unavailable("Remove perks");
+    }
+    if (!bridge_->remove_all_perks()) {
+        return { false, "Could not clear perk state" };
+    }
+    for (int i = 0; i < perk_count(); ++i) {
+        perk_active[i] = false;
+    }
+    return { true, "Removed all menu perks (max health restored to 100)" };
 }
 
 ActionResult Cheats::kill_zombies()
@@ -404,15 +472,17 @@ ActionResult Cheats::kill_zombies()
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    if (!bridge_->memory().zombie_ready()) {
+    if (!bridge_->kill_all_available()) {
         return unavailable("Kill all zombies");
     }
+    /* Each zombie receives lethal engine G_Damage so the normal death
+     * events, kill count and round progression run. */
     int killed = bridge_->kill_all_zombies();
     if (killed <= 0) {
         return { true, "No zombies alive to kill" };
     }
     char msg[96];
-    snprintf(msg, sizeof(msg), "Killed %d zombie(s) (health -> 0)", killed);
+    snprintf(msg, sizeof(msg), "Killed %d zombie(s)", killed);
     return { true, msg };
 }
 

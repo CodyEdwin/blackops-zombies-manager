@@ -28,6 +28,11 @@ public:
     /* Hotkey dispatcher entry (called for every action except toggle_menu). */
     ActionResult execute_hotkey(ZmActionId id);
 
+    /* Per-frame round-finishing state machine, called from the Present hook.
+     * Next Round clears the current wave (including late spawns of the same
+     * round) and stops as soon as the following round's zombies appear. */
+    void tick_finish_round();
+
     /* Console-backed actions. */
     ActionResult toggle_god();
     ActionResult toggle_noclip();
@@ -40,14 +45,13 @@ public:
     ActionResult set_points(int value);
     ActionResult read_points(int &out) const;
     ActionResult next_round();
-    ActionResult set_round(int value);
-    ActionResult read_round(int &out) const;
     ActionResult give_weapon(const std::string &weapon_id, bool upgraded);
     ActionResult all_perks();
     ActionResult grant_perk(const char *name);
     ActionResult kill_zombies();
     ActionResult toggle_freeze_zombies();
     ActionResult weaken_zombies();
+    ActionResult remove_perks();
     ActionResult save_position(int slot);
     ActionResult teleport_to_slot(int slot);
 
@@ -66,7 +70,6 @@ public:
     int selected_weapon = 0;
     int teleport_slot = 0;
     int points_input = 5000;
-    int round_input = 1;
     std::string custom_weapon_id = "m1911_zm";
     std::string console_input;
 
@@ -79,11 +82,16 @@ public:
     bool points_supported() const;
     bool round_supported() const;
     bool position_supported() const;
+    bool perks_supported() const;
     bool console_supported() const;
 
 private:
     GameBridge *bridge_ = nullptr;
     bool perks_granted_ = false;
+    bool finish_round_pending_ = false;
+    unsigned long finish_started_ms_ = 0;
+    unsigned long finish_empty_since_ms_ = 0;
+    int finish_baseline_hp_ = 0;
 
     ActionResult unavailable(const char *feature) const;
 };

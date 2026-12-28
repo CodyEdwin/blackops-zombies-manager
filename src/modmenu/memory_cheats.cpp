@@ -20,16 +20,58 @@ const char *const kPlayerStatePattern =
 const char *const kAmmoHookPattern = "23 D1 89 50 04 C3 8B";
 const char *const kEntityListPattern = "BE ? ? ? ? 7E 3A";
 const char *const kEntityCountPattern = "03 F1 A3 ? ? ? ?";
+/* G_Damage entry: sub esp,0x10; push edi; mov edi,[esp+0x18];
+ * cmp byte [edi+0x157],0 (entity take-damage gate). Unique in the exe. */
+const char *const kGDamagePattern =
+    "83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84";
 
 constexpr uint32_t kPointsOffset = 0xA0;
 constexpr uint32_t kPlayerOriginOffset = 0x24;
 constexpr uint32_t kEntitySize = 0x34C;
 constexpr uint32_t kEntityPos1 = 0x18;
 constexpr uint32_t kEntityType = 0xBE;
+constexpr uint32_t kEntityClientPtr = 0x13C;
 constexpr uint32_t kEntityHealth = 0x184;
 constexpr uint32_t kEntityMaxHealth = 0x188;
 constexpr int16_t kEntityTypeActor = 16;
 constexpr uint32_t kMaxEntities = 4096;
+
+/* Client-state fields (client pointer = player entity + 0x13C). The engine
+ * `setperk` script method ORs 3 << (2 * perkIndex) into both perk words, and
+ * SetMaxHealth / SetClientFlag write the other two fields. */
+constexpr uint32_t kClientFlags = 0xE4;
+constexpr uint32_t kClientPerkWordA = 0x4FC;
+constexpr uint32_t kClientMaxHealth = 0x1AC0;
+constexpr uint32_t kClientPerkWordB = 0x1B64;
+constexpr uint32_t kDeadshotClientFlag = 12; /* _ZOMBIE_PLAYER_FLAG_DEADSHOT_PERK */
+constexpr int kJuggernogHealth = 160;
+constexpr int kDefaultPlayerHealth = 100;
+
+/* Note: `level.round_number` lives in the map-dependent GSC VM heap, so it
+ * cannot be addressed by a build-wide constant. Round advancement is
+ * performed legitimately by ending the current round (Kill All via G_Damage
+ * lets the engine's round script run its normal end-of-round transition). */
+
+/* Perk bit indices from the runtime specialty table at 0xbdf2cc (resolved by
+ * the engine's string hash and verified against `setperk`). Order matches
+ * Cheats::kPerks / the Perks menu. */
+struct PerkDef {
+    const char *specialty;
+    int bit_index;
+};
+const PerkDef kPerks[] = {
+    { "specialty_armorvest", 7 },               /* Juggernog */
+    { "specialty_fastreload", 3 },              /* Speed Cola */
+    { "specialty_quickrevive", 8 },             /* Quick Revive */
+    { "specialty_rof", 10 },                    /* Double Tap Root Beer */
+    { "specialty_longersprint", 0 },            /* Stamin-Up */
+    { "specialty_flakjacket", 6 },              /* PhD Flopper */
+    { "specialty_additionalprimaryweapon", 14 },/* Mule Kick */
+    { "specialty_deadshot", 13 },               /* Deadshot Daiquiri */
+};
+constexpr int kPerkCount = (int)(sizeof(kPerks) / sizeof(kPerks[0]));
+constexpr int kPerkJuggernog = 0;
+constexpr int kPerkDeadshot = 7;
 
 bool read_imm32(uintptr_t match, size_t disp, uintptr_t &out)
 {
@@ -141,6 +183,7 @@ bool MemoryCheats::resolve()
     player_origin_addr_ = 0;
     entity_list_ = 0;
     entity_count_ = 0;
+    g_damage_ = nullptr;
 
     /* Points: the first instruction stores the player-data pointer into a
      * static variable; its immediate is the address of that pointer. */
@@ -162,7 +205,7 @@ bool MemoryCheats::resolve()
         ZM_LOG_INFO("MemoryCheats: player origin at 0x%08lx", (unsigned long)player_origin_addr_);
     }
 
-    /* Entity list for zombie controls. */
+    /* Entity list for zombie/perk controls. */
     const uintptr_t elist = mem::pattern_scan(kEntityListPattern);
     const uintptr_t ecount = mem::pattern_scan(kEntityCountPattern);
     uintptr_t list_base = 0;
@@ -173,9 +216,16 @@ bool MemoryCheats::resolve()
         entity_count_ = count_addr;
         ZM_LOG_INFO("MemoryCheats: entities=0x%08lx count=0x%08lx",
                     (unsigned long)entity_list_, (unsigned long)entity_count_);
-        /* NOTE: the live wave/round scripts keep their round variable outside
-         * the static entity block; the round counter is NOT yet verified, so
-         * Round Menu / F8 remain unavailable rather than writing a guess. */
+    }
+
+    /* G_Damage is used by Kill All so deaths go through the engine's normal
+     * damage pipeline (script death events, kill counter, round advance). */
+    const uintptr_t gdamage = mem::pattern_scan(kGDamagePattern);
+    if (gdamage != 0) {
+        g_damage_ = reinterpret_cast<GDamageFn>(gdamage);
+        ZM_LOG_INFO("MemoryCheats: G_Damage at 0x%08lx", (unsigned long)gdamage);
+    } else {
+        ZM_LOG_WARN("MemoryCheats: G_Damage pattern not found; Kill All unavailable");
     }
 
     if (install_ammo_hook()) {
@@ -183,6 +233,10 @@ bool MemoryCheats::resolve()
     }
     return resolved();
 }
+
+/* ------------------------------------------------------------------------- */
+/* Points                                                                     */
+/* ------------------------------------------------------------------------- */
 
 bool MemoryCheats::read_points(int &out) const
 {
@@ -236,6 +290,10 @@ bool MemoryCheats::add_points(int delta)
     return write_points((int)next);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Player origin                                                              */
+/* ------------------------------------------------------------------------- */
+
 bool MemoryCheats::read_position(float out[3]) const
 {
     if (!position_ready_ || out == nullptr) {
@@ -263,6 +321,10 @@ bool MemoryCheats::write_position(const float pos[3])
     return mem::write_bytes(player_origin_addr_, pos, sizeof(float) * 3);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Unlimited ammo                                                             */
+/* ------------------------------------------------------------------------- */
+
 void MemoryCheats::set_ammo_override(bool active, int clip_value)
 {
     if (!ammo_hook_ok_) {
@@ -279,7 +341,157 @@ void MemoryCheats::set_ammo_override(bool active, int clip_value)
     g_zm_ammo.active = active ? 1u : 0u;
 }
 
-int MemoryCheats::kill_all_zombies()
+/* ------------------------------------------------------------------------- */
+/* Perks                                                                      */
+/* ------------------------------------------------------------------------- */
+
+int MemoryCheats::perk_count()
+{
+    return kPerkCount;
+}
+
+uintptr_t MemoryCheats::client_ptr() const
+{
+    if (entity_list_ == 0) {
+        return 0;
+    }
+    uint32_t client = 0;
+    if (!mem::read(entity_list_ + kEntityClientPtr, client)) {
+        return 0;
+    }
+    if (client < 0x10000u || client > 0x7FFFFFFFu) {
+        return 0;
+    }
+    return (uintptr_t)client;
+}
+
+bool MemoryCheats::perks_ready() const
+{
+    const uintptr_t client = client_ptr();
+    if (client == 0) {
+        return false;
+    }
+    return mem::is_writable(client + kClientPerkWordA, sizeof(uint32_t)) &&
+           mem::is_writable(client + kClientPerkWordB, sizeof(uint32_t));
+}
+
+bool MemoryCheats::has_perk(int menu_index) const
+{
+    if (menu_index < 0 || menu_index >= kPerkCount) {
+        return false;
+    }
+    const uintptr_t client = client_ptr();
+    if (client == 0) {
+        return false;
+    }
+    uint32_t word = 0;
+    if (!mem::read(client + kClientPerkWordA, word)) {
+        return false;
+    }
+    const uint32_t mask = 3u << (kPerks[menu_index].bit_index * 2);
+    return (word & mask) != 0;
+}
+
+bool MemoryCheats::write_perk_bits(uint32_t add_mask, uint32_t clear_mask)
+{
+    const uintptr_t client = client_ptr();
+    if (client == 0) {
+        return false;
+    }
+    const uint32_t fields[2] = { kClientPerkWordA, kClientPerkWordB };
+    for (int i = 0; i < 2; ++i) {
+        uint32_t current = 0;
+        if (!mem::read(client + fields[i], current)) {
+            return false;
+        }
+        const uint32_t next = (current | add_mask) & ~clear_mask;
+        if (next != current && !mem::write(client + fields[i], next)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MemoryCheats::set_player_max_health(int value)
+{
+    if (entity_list_ == 0) {
+        return false;
+    }
+    const int32_t v = (int32_t)value;
+    const bool wrote_entity = mem::write(entity_list_ + kEntityHealth, v) &&
+                              mem::write(entity_list_ + kEntityMaxHealth, v);
+    const uintptr_t client = client_ptr();
+    if (client != 0) {
+        (void)mem::write(client + kClientMaxHealth, v);
+    }
+    return wrote_entity;
+}
+
+bool MemoryCheats::grant_perk(int menu_index)
+{
+    if (menu_index < 0 || menu_index >= kPerkCount) {
+        return false;
+    }
+    const uintptr_t client = client_ptr();
+    if (client == 0) {
+        return false;
+    }
+    const uint32_t mask = 3u << (kPerks[menu_index].bit_index * 2);
+    if (!write_perk_bits(mask, 0)) {
+        return false;
+    }
+
+    /* Side effects of the script give_perk() that live in engine state:
+     *  - Juggernog: SetMaxHealth(160) (health, max health, client copy).
+     *  - Deadshot: SetClientFlag(_ZOMBIE_PLAYER_FLAG_DEADSHOT_PERK = 12). */
+    if (menu_index == kPerkJuggernog) {
+        (void)set_player_max_health(kJuggernogHealth);
+    } else if (menu_index == kPerkDeadshot) {
+        uint32_t flags = 0;
+        if (mem::read(client + kClientFlags, flags)) {
+            (void)mem::write(client + kClientFlags, flags | (1u << kDeadshotClientFlag));
+        }
+    }
+    return true;
+}
+
+int MemoryCheats::grant_all_perks()
+{
+    int granted = 0;
+    for (int i = 0; i < kPerkCount; ++i) {
+        if (grant_perk(i)) {
+            granted++;
+        }
+    }
+    return granted;
+}
+
+bool MemoryCheats::remove_all_perks()
+{
+    const uintptr_t client = client_ptr();
+    if (client == 0) {
+        return false;
+    }
+    uint32_t mask = 0;
+    for (int i = 0; i < kPerkCount; ++i) {
+        mask |= 3u << (kPerks[i].bit_index * 2);
+    }
+    if (!write_perk_bits(0, mask)) {
+        return false;
+    }
+    uint32_t flags = 0;
+    if (mem::read(client + kClientFlags, flags)) {
+        (void)mem::write(client + kClientFlags, flags & ~(1u << kDeadshotClientFlag));
+    }
+    (void)set_player_max_health(kDefaultPlayerHealth);
+    return true;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Zombie entity controls                                                     */
+/* ------------------------------------------------------------------------- */
+
+int MemoryCheats::alive_zombie_count() const
 {
     if (!zombie_ready()) {
         return 0;
@@ -288,15 +500,71 @@ int MemoryCheats::kill_all_zombies()
     if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
         return 0;
     }
-    const uintptr_t bytes = (uintptr_t)count * kEntitySize;
-    if (!mem::is_readable(entity_list_, (size_t)bytes) ||
-        !mem::is_writable(entity_list_, (size_t)bytes)) {
+    const uint8_t *base = reinterpret_cast<const uint8_t *>(entity_list_);
+    int alive = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *ent = base + (size_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t health = 0;
+        std::memcpy(&type, ent + kEntityType, sizeof(type));
+        std::memcpy(&health, ent + kEntityHealth, sizeof(health));
+        if (type == kEntityTypeActor && health > 0) {
+            alive++;
+        }
+    }
+    return alive;
+}
+
+int MemoryCheats::alive_zombie_max_health() const
+{
+    if (!zombie_ready()) {
+        return 0;
+    }
+    uint32_t count = 0;
+    if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
         return 0;
     }
     const uint8_t *base = reinterpret_cast<const uint8_t *>(entity_list_);
-    int killed = 0;
+    int highest = 0;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t *ent = base + (size_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t health = 0;
+        int32_t max_health = 0;
+        std::memcpy(&type, ent + kEntityType, sizeof(type));
+        std::memcpy(&health, ent + kEntityHealth, sizeof(health));
+        std::memcpy(&max_health, ent + kEntityMaxHealth, sizeof(max_health));
+        if (type == kEntityTypeActor && health > 0 && max_health > highest) {
+            highest = max_health;
+        }
+    }
+    return highest;
+}
+
+int MemoryCheats::kill_all_zombies()
+{
+    if (!kill_ready()) {
+        return 0;
+    }
+    uint32_t count = 0;
+    if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
+        return 0;
+    }
+    const uintptr_t bytes = (uintptr_t)count * kEntitySize;
+    if (!mem::is_readable(entity_list_, (size_t)bytes)) {
+        return 0;
+    }
+    /* Direction and impact point come from the player to the zombie's chest
+     * (the engine uses them for hit reactions and the script damage event). */
+    float player_pos[3] = { 0.0f, 0.0f, 0.0f };
+    if (!read_position(player_pos)) {
+        (void)mem::read_bytes(entity_list_ + kEntityPos1, player_pos, sizeof(player_pos));
+    }
+    uint8_t *base = reinterpret_cast<uint8_t *>(entity_list_);
+    void *player_entity = reinterpret_cast<void *>(entity_list_);
+    int killed = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t *ent = base + (size_t)i * kEntitySize;
         int16_t type = 0;
         int32_t health = 0;
         std::memcpy(&type, ent + kEntityType, sizeof(type));
@@ -304,10 +572,30 @@ int MemoryCheats::kill_all_zombies()
         if (type != kEntityTypeActor || health <= 0) {
             continue;
         }
-        int32_t zero = 0;
-        if (mem::write(entity_list_ + (uintptr_t)i * kEntitySize + kEntityHealth, zero)) {
-            killed++;
+        float feet[3] = { 0.0f, 0.0f, 0.0f };
+        std::memcpy(feet, ent + kEntityPos1, sizeof(feet));
+        float point[3] = { feet[0], feet[1], feet[2] + 48.0f };
+        float dir[3] = { point[0] - player_pos[0], point[1] - player_pos[1],
+                         point[2] - player_pos[2] };
+        float len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (len > 1e-3f && std::isfinite(len)) {
+            dir[0] /= len;
+            dir[1] /= len;
+            dir[2] /= len;
+        } else {
+            dir[0] = 0.0f;
+            dir[1] = 0.0f;
+            dir[2] = 1.0f;
         }
+        /* G_Damage(targ, inflictor, attacker, dir, point, damage, flags,
+         * mod, hitloc?, hitlocTableIdx, 0, 0, 0). mod must be a real means
+         * of death (0 = MOD_UNKNOWN): passing -1 makes G_Damage drop the
+         * hit before applying damage. The hit-location table index 0
+         * (none) scales damage by 1.0. Verified live: health 150 -> -999,
+         * kill counted and points awarded. */
+        g_damage_(ent, player_entity, player_entity, dir, point, 100000000,
+                  0, 0, -1, 0, 0, 0, 0);
+        killed++;
     }
     return killed;
 }

@@ -131,7 +131,7 @@ Smoothing is normalised to 60 Hz (`1 - (1-alpha)^(dt*60)`). The override is
 disabled whenever the lobby is open or the aim key (ADS: LT / right mouse)
 is not held in ADS-only mode.
 
-## Verified memory cheats (Collection Edition, v0.1.5)
+## Verified memory cheats (Collection Edition, v0.1.5–v0.1.6)
 
 All of these live in `src/modmenu/memory_cheats.cpp` and are resolved at
 runtime by unique byte-pattern scans; if a pattern is missing the feature
@@ -142,7 +142,10 @@ reports `Unavailable` instead of writing to a guess.
 | Points pointer variable | `A3 ? ? ? ? E8 ? ? ? ? 6A 00 A3` → imm at `+1` = `0x028C4FE0` | Double dereference: `ptr = [0x028C4FE0]`, points `int32` at `ptr + 0xA0`. Verified live: read 5230 during play; writing 9999 updated the HUD to 10039 after a 40-point pickup. |
 | Local player origin | `53 68 ? ? ? ? 89 15 ? ? ? ? E8 ? ? ? ?` → imm at `+2` = `0x01C08B40`, vector at `+0x24` (`0x01C08B64`) | `float x,y,z`; verified live by writing coordinates and watching the player move. |
 | Ammo clamp / decrement | `23 D1 89 50 04 C3 8B` at `0x00697A0E` | 5-byte `E9 rel32` hook to a near trampoline. Original code `and edx, ecx; mov [eax+4], edx; ret` computes the remaining clip count. While `g_zm_ammo.active` the trampoline instead stores `g_zm_ammo.value` into `[eax+4]` and returns, so every shot leaves the clip at Magazine Size (default 420). Turning Unlimited Ammo off falls straight back to the original instruction path. |
-| Zombie controls (shared with World/ESP) | entities `0x01A796F8`, count `0x01C0314C` | ET_ACTOR (`+0xBE` = 16) with health at `+0x184`, max health at `+0x188`. Kill All writes health 0 (verified live: alive zombie set emptied and the round advanced). Weaken writes 1 to health/max health. Freeze captures feet `+0x18` for up to 64 zombies and pins `+0x18` and interpolated copy `+0x11C` every frame. |
+| Zombie entities (shared with World/ESP) | entities `0x01A796F8`, count `0x01C0314C` | ET_ACTOR (`+0xBE` = 16) with health at `+0x184`, max health at `+0x188`. Weaken writes 1 to both fields. Freeze captures feet `+0x18` for up to 64 zombies and pins `+0x18` and interpolated copy `+0x11C` every frame. |
+| Kill engine function `G_Damage` | pattern `83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84` → `0x005405C0` | Called as `G_Damage(victim, inflictor=player, attacker=player, dir, point, damage=100000000, flags=0, mod=0, -1, hitlocIdx=0, 0, 0, 0)`. `mod` must be a real means of death: `-1` makes G_Damage drop the hit before applying damage (found empirically with a variant probe); `mod = 0` works. `hitlocIdx = 0` has damage scale 1.0 in the table at `0x1A564C0` (`index -1` is 0.0). Verified live: health 150 → `-999`, kill count + points awarded, round ends and advances normally. |
+| Perk storage | client pointer at player entity `+0x13C` (→ `0x01C08B40` in solo); perk words `client + 0x4FC` and `client + 0x1B64` | Two bits per perk (`3 << (index*2)`), OR-ed into both words — exactly what the engine's `setperk` script-method handler (`0x007D8FF0`, table entry `0x00A53080`) writes; `hasperk` handler `0x007D90B0`, `unsetperk` `0x007D9170`. Index 0..14 resolved by the runtime specialty table at `0xBDF2CC` via string hash `sum(lower(c)*(0x77+i))` (engine function `0x00584480`): 0 `specialty_longersprint`, 3 `specialty_fastreload`, 6 `specialty_flakjacket`, 7 `specialty_armorvest`, 8 `specialty_quickrevive`, 10 `specialty_rof`, 13 `specialty_deadshot`, 14 `specialty_additionalprimaryweapon`. |
+| Perk side effects | Juggernog: player entity `+0x184`/`+0x188`, client `+0x1AC0` = 160. Deadshot: client `+0xE4` bit 12. | From the `setmaxhealth` script handler (`0x007F5020`) and `setclientflag` handler (`0x008063C0`, flag index 12 = `_ZOMBIE_PLAYER_FLAG_DEADSHOT_PERK` from the scripts). Verified live: after Grant All Perks health/max = 160/160, flags `0x1000`, both perk words `0x3C33F0C3`; Remove All Perks → 100/100, flags 0, words 0. |
 
 Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
 `g_entities` `0x01A796F8`, entity count `0x01C0314C`, cgame pointer variable
@@ -155,27 +158,29 @@ visible face centre sits at **68%** of the box height (**46%** for torso).
 `world.cpp::zombie_aim_point()` uses those fractions so aiming tracks the
 actual head rather than the top edge of the box.
 
-## Memory research methodology (remaining targets)
+## Round number: why there is no fixed address
 
-The round counter, perk ownership, power-up spawner and zombie multipliers are
-not verified yet and remain disabled in the UI (never guessed). To add them:
+`level.round_number` is a GSC script variable stored in the script VM's
+map-dependent data pool (the large RWX heap mapping around `0x18040000`).
+A differential scan (snapshot every `int32 == 1` in round 1, keep candidates
+that become 2, then 3, then 4, using real G_Damage kills to end rounds) leaves
+a single address per map, but that address differs by map and is reused by
+other VM data after a game-over/restart:
 
-1. Launch Kino der Toten via the manager and attach a scanner to the Wine
-   process (or add a temporary scan helper to the overlay).
-2. For a round counter: snapshot all writable memory while the HUD shows
-   round 1, advance a round legitimately, filter for candidates that became
-   `2`, advance again, and keep only candidates that became `3`. Validate by
-   writing a value while watching the HUD — a value found in two separate
-   sessions is required before trusting it. (A first pass in v0.1.5 produced
-   candidate addresses, but none was confirmed against the HUD; they were
-   deliberately not shipped.)
-3. For perks: locate the player/perk bitfield through the verified player save
-   data pointer (`[0x028C4FE0] + offsets`) and validate each bit by granting a
-   perk legitimately.
-4. Extend `MemoryCheats` (pattern-resolved) or `signatures::Profile` and
-   update this document with the pattern, address and validation evidence.
+- Kino der Toten (`zombie_theater`): `0x2AB559D4` in one session (1→2→3→4);
+  the same address held unrelated data (e.g. `1925`) after a restart.
+- Ascension (`zombie_cosmodrome`): `0x2AB57A34` (1→2→3→4); context bytes
+  around it differ from Kino and change after a restart.
 
-## Current status in v0.1.5
+A fixed anchor such as `0x1AFF920` was tested and **rejected** (it read 1, 1,
+2, 6 across rounds while the round counter was 1, 2, 3, 4). Therefore no
+round-number write is shipped; **Next Round** works by finishing the current
+round through real G_Damage kills, and the overlay tracks same-round late
+spawns by comparing zombie base max health (which strictly increases each
+round, capped at 1,000,000). The next round's first zombie has max health
+above the captured baseline; at that point clearing stops.
+
+## Current status in v0.1.6
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -188,6 +193,9 @@ not verified yet and remain disabled in the UI (never guessed). To add them:
   camera override hook) are live-verified in Kino der Toten, including hits
   and kills while locked.
 - **Verified memory cheats:** points, teleport/position, unlimited ammo +
-  magazine size, refill ammo, kill/weaken/freeze zombies, weapons via console.
-- **Still unverified (honest `Unavailable`):** round counter, perk grants,
-  power-up spawning, stop-spawning, zombie health/damage multipliers.
+  magazine size, refill ammo, real G_Damage Kill All, weaken/freeze zombies,
+  perks (grant all / individual / remove all with Juggernog health and
+  Deadshot flag), Next Round via finishing the round, weapons via console.
+- **Still not implemented (honest menu notes, never guessed):** arbitrary
+  round-number writes, power-up spawning, stop-spawning, zombie health/damage
+  multipliers, script HUD perk icons, solo Quick Revive lives.

@@ -61,10 +61,21 @@ public:
     {
         memory_.set_ammo_override(active, clip_value);
     }
+    bool kill_all_available() const { return memory_.kill_ready(); }
+    int alive_zombie_count() const { return memory_.alive_zombie_count(); }
+    int alive_zombie_max_health() const { return memory_.alive_zombie_max_health(); }
     int kill_all_zombies() { return memory_.kill_all_zombies(); }
     int weaken_zombies() { return memory_.weaken_zombies(); }
     void set_zombie_freeze(bool freeze) { memory_.set_zombie_freeze(freeze); }
     int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
+
+    /* Verified perk bits on the local client (same storage the engine's
+     * setperk / hasperk script methods use). */
+    bool perks_available() const { return memory_.perks_ready(); }
+    bool has_perk(int menu_index) const { return memory_.has_perk(menu_index); }
+    bool grant_perk(int menu_index) { return memory_.grant_perk(menu_index); }
+    int grant_all_perks() { return memory_.grant_all_perks(); }
+    bool remove_all_perks() { return memory_.remove_all_perks(); }
 
 private:
     using CbufAddTextFn = void (__cdecl *)(int local_client, const char *text);

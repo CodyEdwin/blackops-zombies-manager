@@ -4,6 +4,63 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.6] - 2026-12-28
+
+### Added — working perks and a reliable Next Round flow
+
+- **Perks now work** in the Perks tab: Grant All Perks, the eight individual
+  perk rows (showing `(ON)` from live state) and **Remove All Perks**. The
+  overlay writes the same client perk bits the engine's own `setperk` script
+  method uses (`client + 0x4FC` and `client + 0x1B64`, two bits per perk from the
+  runtime specialty table at `0xbdf2cc`), plus the side effects of the script
+  `give_perk` that live in engine state: Juggernog sets max health to 160
+  (entity `+0x184/+0x188` and client `+0x1AC0`) and Deadshot sets client flag
+  bit 12 (`client + 0xE4`). Verified live: all eight bits written, health
+  100 → 160, flags `0x1000`, all `(ON)` in the menu, and perks cleared back to
+  0 / health 100 after Remove All Perks.
+- **In-game perk badges**: while the lobby is closed, a compact colour-coded
+  badge row (`JUG SPD QR DT STA PHD MK DS`) is drawn at the bottom-left from
+  the live perk bits so granted perks stay visible during play. (The
+  script-driven HUD icons and solo Quick Revive lives depend on the GSC
+  `give_perk` path and are not created by this route; noted in the menu.)
+- **Next Round** (Round tab + F8) now reliably finishes the current round:
+  it kills every living zombie with engine damage and keeps clearing
+  same-round late spawns until the following round's zombies appear (max
+  health strictly increases per round), then stops. Verified live on Kino der
+  Toten: round 1 base HP 150 → next round 250 HP zombies left alive; log
+  `next round started (zombie base health 150 -> 250)`.
+- The Round tab shows the current number of living zombies. Arbitrary
+  "Set Round To Value" was removed: `level.round_number` lives in the
+  map-dependent GSC VM heap (addresses differed between Kino and Ascension and
+  were reused after restarts), so no fixed address is safe to overwrite.
+
+### Fixed — Kill All Zombies now really kills
+
+- **Kill All Zombies** (and Next Round) deals lethal damage through the
+  engine's own **G_Damage** (`0x005405C0`, resolved by pattern
+  `83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84`). The previous v0.1.5
+  implementation only zeroed the `+0x184` health field; zombies stayed alive
+  in the AI/round accounting, kept attacking the player and blocked round
+  advancement. With G_Damage the normal damage pipeline runs: victim health
+  drops to `-999`, death events fire, the kill count/points update and the
+  round ends cleanly. Verified live via F7: one press killed 6 zombies
+  (health 150 → −999, points 500 → 800) and round 2 started with 250 HP
+  zombies; via the paused Zombies menu: 4 zombies killed with health → −999
+  and the remaining same-round spawns were then cleared by the Next Round
+  state machine before round 2 appeared.
+- Note: passing `mod = -1` makes G_Damage drop the hit; `mod = 0` is required
+  and is now used.
+
+### Changed
+
+- `Cheats::next_round()` no longer writes a round counter; `round_supported()`
+  reflects the verified Kill All / G_Damage path.
+- Docs corrected: v0.1.5's Kill All entry described zeroing health as
+  "working"; that was superseded by the real G_Damage kill in v0.1.6.
+- Version bumped to v0.1.6.
+
+[0.1.6]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.6
+
 ## [0.1.5] - 2026-12-28
 
 ### Added — verified memory cheats and longer-range weapon controls
@@ -15,10 +72,11 @@ semantic versioning.
   near trampoline; while enabled every shot leaves the clip at Magazine Size,
   and switching it off restores normal ammo. Persisted in a new `[weapons]`
   section of `config.ini` (round-tripped by the manager).
-- **Kill All Zombies** (health → 0 on every alive ET_ACTOR entity) and
-  **Weaken Zombies To 1 HP** now work through the live entity array
-  (`0x01A796F8`, count `0x01C0314C`) and replace the old dimmed placeholder
-  rows.
+- **Kill All Zombies** (initially implemented by zeroing the `+0x184` health
+  field of every alive ET_ACTOR entity; superseded in v0.1.6 by real
+  G_Damage kills because zeroed-health zombies stayed active) and **Weaken
+  Zombies To 1 HP** now work through the live entity array (`0x01A796F8`,
+  count `0x01C0314C`) and replace the old dimmed placeholder rows.
 - **Freeze Zombies** now captures each alive zombie's feet position and pins
   both the origin (`+0x18`) and interpolated origin (`+0x11C`) every frame
   while enabled.

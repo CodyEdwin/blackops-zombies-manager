@@ -70,11 +70,17 @@ anti-cheat.
     Shangri-La, Moon and the Rezurrection maps are detected and playable.
   - **Verified memory cheats (Collection Edition)**: Points (read/add/set,
     HUD live), Teleport (save/teleport 3 slots + manual X/Y/Z), Unlimited
-    Ammo + Magazine Size, Refill Ammo, Kill All Zombies (health -> 0),
-    Weaken Zombies (1 HP), Freeze Zombies (position pinned each frame),
-    alongside console actions (`god`, `noclip`, `notarget`, `fast_restart`,
-    `give`). Features that still lack a verified offset (round counter,
-    perks, power-ups, zombie multipliers) stay honestly marked unavailable.
+    Ammo + Magazine Size, Refill Ammo, **Kill All Zombies** (lethal engine
+    `G_Damage`, so deaths, points and round advance run normally), Weaken
+    Zombies (1 HP), Freeze Zombies (position pinned each frame), and
+    **Perks** (all eight BO1 perks written into the engine's client perk
+    bits; Juggernog sets max health 160, Deadshot sets its client flag, a
+    compact in-game badge row shows active perks, and Remove All Perks clears
+    them). **Next Round** (Round tab + F8) finishes the current round and
+    keeps clearing same-round late spawns until the next round's zombies
+    appear. Directly setting an arbitrary round number, power-up spawning and
+    zombie health/damage multipliers remain unimplemented and are described as
+    such in the menu (no guessed writes).
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
     console).

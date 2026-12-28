@@ -72,6 +72,67 @@ AppState g_app;
 FontSet g_fonts;
 
 /*
+ * Compact in-game perk badges drawn over the bottom-left of the viewport while
+ * the lobby is closed. The script-driven HUD icons belong to the GSC give_perk
+ * flow, which cannot be invoked from C++; these badges mirror the active engine
+ * perk bits so granted perks stay visible during play.
+ */
+void draw_perk_badges()
+{
+    static const char *const kLabels[] = { "JUG", "SPD", "QR", "DT", "STA", "PHD", "MK", "DS" };
+    static const ImU32 kColors[] = {
+        IM_COL32(196, 30, 34, 235),  /* Juggernog */
+        IM_COL32(34, 150, 72, 235),  /* Speed Cola */
+        IM_COL32(40, 110, 200, 235), /* Quick Revive */
+        IM_COL32(214, 120, 24, 235), /* Double Tap */
+        IM_COL32(196, 164, 24, 235), /* Stamin-Up */
+        IM_COL32(140, 60, 190, 235), /* PhD Flopper */
+        IM_COL32(30, 160, 160, 235), /* Mule Kick */
+        IM_COL32(200, 70, 140, 235), /* Deadshot */
+    };
+    constexpr int count = 8;
+    bool active[count];
+    int active_count = 0;
+    for (int i = 0; i < count; ++i) {
+        active[i] = g_app.bridge.has_perk(i);
+        if (active[i]) {
+            active_count++;
+        }
+    }
+    if (active_count == 0) {
+        return;
+    }
+
+    const ImGuiIO &io = ImGui::GetIO();
+    const float badge_w = 46.0f;
+    const float badge_h = 24.0f;
+    const float gap = 6.0f;
+    const float x0 = 28.0f;
+    const float y = io.DisplaySize.y - badge_h - 54.0f;
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    ImFont *font = g_fonts.small;
+    if (font != nullptr) {
+        ImGui::PushFont(font);
+    }
+    float x = x0;
+    for (int i = 0; i < count; ++i) {
+        if (!active[i]) {
+            continue;
+        }
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + badge_w, y + badge_h), kColors[i], 5.0f);
+        dl->AddRect(ImVec2(x, y), ImVec2(x + badge_w, y + badge_h), IM_COL32(0, 0, 0, 190),
+                    5.0f, 0, 1.5f);
+        const ImVec2 ts = ImGui::CalcTextSize(kLabels[i]);
+        dl->AddText(ImVec2(x + (badge_w - ts.x) * 0.5f, y + (badge_h - ts.y) * 0.5f),
+                    IM_COL32(255, 255, 255, 255), kLabels[i]);
+        x += badge_w + gap;
+    }
+    if (font != nullptr) {
+        ImGui::PopFont();
+    }
+}
+
+/*
  * EnCoRe-style toggle gesture: aim down sights and press the knife/melee
  * button. On an Xbox controller that is hold LT + click R3 (right stick) —
  * the BO1 default bindings (BUTTON_RSTICK "+melee"). On keyboard/mouse it is
@@ -722,6 +783,9 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
         g_app.bridge.apply_zombie_freeze();
     }
+    if (g_app.cheats) {
+        g_app.cheats->tick_finish_round();
+    }
 
     static bool logged_first_frame = false;
     if (g_app.show_menu) {
@@ -745,15 +809,28 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     }
     update_cursor(g_app.show_menu);
 
-    /* ESP needs ImGui frames even with the lobby closed (no input is routed
-     * to ImGui or captured from the game while show_menu is false). */
+    /* ESP and the perk badges need ImGui frames even with the lobby closed
+     * (no input is routed to ImGui or captured from the game while show_menu
+     * is false). */
     const bool esp_visible = g_app.cfg.esp_enabled && g_app.world.state().valid;
-    if (g_app.show_menu || esp_visible) {
+    bool badges_visible = false;
+    if (!g_app.show_menu && g_app.bridge.perks_available()) {
+        for (int i = 0; i < 8; ++i) {
+            if (g_app.bridge.has_perk(i)) {
+                badges_visible = true;
+                break;
+            }
+        }
+    }
+    if (g_app.show_menu || esp_visible || badges_visible) {
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         if (esp_visible) {
             g_app.esp.draw(g_app.world.state(), g_app.cfg);
+        }
+        if (badges_visible) {
+            draw_perk_badges();
         }
         if (g_app.show_menu && g_app.menu) {
             g_app.menu->draw(g_app.show_menu);

@@ -17,7 +17,7 @@ extern "C" {
 
 /* Human-readable version shown by the manager (--version / About tab) and
  * written to the overlay log. Keep in sync with CHANGELOG.md. */
-#define ZM_VERSION "0.1.5"
+#define ZM_VERSION "0.1.6"
 
 /* Configuration file format version. Bump when defaults change in a
  * non-backwards-compatible way; parsers remain tolerant of missing keys. */
@@ -86,7 +86,7 @@ static const ZmHotkeyDefault ZM_HOTKEY_DEFAULTS[] = {
     { ZM_ACTION_GIVE_UPGRADED,  "give_upgraded",     "F5",     "Give upgraded weapon",    "Give a Pack-a-Punch upgraded weapon" },
     { ZM_ACTION_ALL_PERKS,      "all_perks",         "F6",     "Give all perks",          "Grant every Zombies perk" },
     { ZM_ACTION_KILL_ZOMBIES,   "kill_zombies",      "F7",     "Kill all zombies",        "Kill every active zombie on the map" },
-    { ZM_ACTION_NEXT_ROUND,     "next_round",        "F8",     "Next round",              "Advance the round counter" },
+    { ZM_ACTION_NEXT_ROUND,     "next_round",        "F8",     "Next round",              "Finish the current round and start the next" },
     { ZM_ACTION_SAVE_POSITION,  "save_position",     "F9",     "Save position",           "Store the current player coordinates" },
     { ZM_ACTION_TELEPORT_SAVED, "teleport_saved",    "F10",    "Teleport to saved",       "Return to the stored coordinates" },
     { ZM_ACTION_FREEZE_ZOMBIES, "freeze_zombies",    "F11",    "Freeze zombies",          "Toggle zombie movement / AI freeze" },

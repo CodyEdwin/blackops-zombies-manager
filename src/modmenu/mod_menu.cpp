@@ -838,9 +838,10 @@ void ModMenu::draw_zombies_tab()
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
     note("notarget toggles zombie target acquisition via the developer console. "
-         "Kill All sets every alive zombie's health to 0; Weaken Zombies sets "
-         "health to 1 HP; Freeze Zombies pins every alive zombie at its current "
-         "position every frame until switched off.");
+         "Kill All deals lethal engine damage to every alive zombie (normal "
+         "deaths, points and round advance); Weaken Zombies sets health to 1 HP; "
+         "Freeze Zombies pins every alive zombie at its current position every "
+         "frame until switched off.");
     note("Power-up spawning and zombie health/damage multipliers are not "
          "implemented yet.", true);
     ImGui::Unindent(kFormPad * s);
@@ -856,34 +857,25 @@ void ModMenu::draw_round_tab()
     const float s = ui_scale();
     const bool supported = cheats_.round_supported();
 
-    if (lobby_row("Next Round", true, !supported)) {
+    if (lobby_row("Next Round (Finish Current Round)", true, !supported)) {
         action(cheats_.next_round());
-    }
-    if (lobby_row("Set Round To Value", true, !supported)) {
-        action(cheats_.set_round(cheats_.round_input));
     }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
     if (supported) {
-        int current = 0;
-        ActionResult r = cheats_.read_round(current);
-        if (r.ok) {
-            ImGui::Text("Current round: %d", current);
-        } else {
-            ImGui::TextDisabled("Current round: not resolvable right now");
-        }
+        ImGui::Text("Living zombies: %d", bridge_.alive_zombie_count());
+        note("Next Round finishes the current round by killing every living "
+             "zombie with real engine damage, so the round script runs its "
+             "normal end-of-round tally and starts the following round.");
     } else {
-        note("Round editing needs a verified round-counter pointer path for this build "
-             "(see docs/offset-research.md; no offsets are guessed).", true);
+        note("Round advancement needs the verified entity/G_Damage path for this build "
+             "(see docs/offset-research.md).", true);
     }
-    ImGui::SetNextItemWidth(140.0f * s);
-    ImGui::InputInt("Round value", &cheats_.round_input, 1, 5);
-    if (cheats_.round_input < 1) {
-        cheats_.round_input = 1;
-    }
-    note("Changing the round counter can desync wave scripts; use it in solo matches only.");
+    note("Directly setting an arbitrary round number is not supported: the script "
+         "VM keeps level.round_number in a map-dependent heap block, so nothing is "
+         "guessed or overwritten.");
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }
@@ -895,22 +887,45 @@ void ModMenu::draw_round_tab()
 void ModMenu::draw_perks_tab()
 {
     const float s = ui_scale();
-    if (lobby_row("Grant All Perks", true, true)) {
+    const bool supported = cheats_.perks_supported();
+
+    /* Refresh the ON/OFF labels from the live perk bits so the menu always
+     * reflects the real client state (including perks lost on death). */
+    const int count = Cheats::perk_count();
+    if (supported) {
+        for (int i = 0; i < count; ++i) {
+            cheats_.perk_active[i] = bridge_.has_perk(i);
+        }
+    }
+
+    if (lobby_row("Grant All Perks", true, !supported)) {
         action(cheats_.all_perks());
     }
-    const int count = Cheats::perk_count();
     for (int i = 0; i < count; ++i) {
-        if (lobby_row(Cheats::perk_name(i), true, !cheats_.perk_active[i])) {
+        char label[64];
+        snprintf(label, sizeof(label), "%s%s", Cheats::perk_name(i),
+                 (supported && cheats_.perk_active[i]) ? " (ON)" : "");
+        if (lobby_row(label, true, !supported)) {
             action(cheats_.grant_perk(Cheats::perk_name(i)));
         }
+    }
+    if (lobby_row("Remove All Perks", true, !supported)) {
+        action(cheats_.remove_perks());
     }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
-    note("Perk ownership lives in engine structures rather than a stable console "
-         "command. Granting perks needs verified perk-array offsets for this build, "
-         "so the actions report unavailable until that research is added.", true);
+    if (!supported) {
+        note("Perk editing needs the verified player/client state for this build "
+             "(see docs/offset-research.md).", true);
+    } else {
+        note("Perks are written directly into the engine perk bits for your player "
+             "(Juggernog also sets max health to 160, Deadshot sets its client "
+             "flag); Double Tap, Speed Cola, Stamin-Up, PhD Flopper, Mule Kick and "
+             "Deadshot effects are picked up live. The script-driven HUD perk icons "
+             "and solo Quick Revive lives are not created by this path.");
+    }
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }
