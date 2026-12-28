@@ -38,8 +38,7 @@ semantic versioning.
   architecture, cheats/hotkeys reference, build/run/install guide and verified
   offset/function research notes.
 - Build/packaging scripts, desktop entry, icon, install/uninstall scripts,
-  GitHub Actions CI workflow and C unit tests for manager core plus headless
-  CLI smoke checks.
+  headless CLI smoke checks and C unit tests for manager core.
 - Public GitHub repository and tagged release.
 
 [0.1.0]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.0
