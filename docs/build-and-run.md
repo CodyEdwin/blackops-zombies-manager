@@ -4,11 +4,13 @@
 
 - Arch Linux (or any distribution with GTK 3 development packages and GLib).
 - `gcc`, `make`, `pkg-config`.
-- `mingw-w64-gcc` (32-bit `i686-w64-mingw32-g++` and `i686-w64-mingw32-gcc`).
+- `mingw-w64-gcc` (32-bit `i686-w64-mingw32-g++`, `i686-w64-mingw32-gcc` and
+  `i686-w64-mingw32-windres`, used to compile the embedded font resources).
 - Wine 9+ with a working Black Ops install in a Wine prefix.
 - X11 desktop for the GTK manager (XFCE is the tested environment).
-- Font: `ttf-jetbrains-mono-nerd` (used by both the GTK UI and in-game menu;
-  the overlay falls back to other fonts if absent).
+- Font: `ttf-jetbrains-mono-nerd` is recommended for the GTK manager; the
+  in-game lobby ships its own embedded Alegreya Sans (SIL OFL) so it renders
+  identically without any host font installed.
 - Recommended audio codecs for Wine cutscene/music: `gst-libav`,
   `gst-plugins-ugly`, `gst-plugins-bad`.
 

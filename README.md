@@ -28,24 +28,37 @@ anti-cheat.
     and footstep effects play.
   - CLI modes (`--list-maps`, `--print-command`, `--no-gui`) for scripting and
     verification.
-- **In-game mod menu** (classic EnCoReV8-style modded lobby)
-  - Right-side translucent panel with red header and selection bars, opened by
-    the **ADS + knife gesture**: controller hold **LT + R3**, or keyboard/mouse
-    hold **right mouse + V**. Also toggles with a configurable hotkey
-    (default `+`).
+- **In-game mod menu** (EnCoReV8-style modded lobby)
+  - Style matched to the reference capture: **397px-wide** translucent
+    near-black panel anchored **230px from the right edge** at 900p and running
+    from **65px below the top to the bottom of the screen**, a flat square
+    **#AD0405 red header bar** (95px) with a centered bold white title, and
+    **37px centered rows** in dim grey text that switch to white on a
+    translucent red selection bar (`#AD0405` at 62% alpha) when active.
+  - Bundled **Alegreya Sans** (SIL OFL, Regular + Bold) is compiled into the
+    DLL as Win32 resources, so the humanist rounded typography matches the
+    reference without depending on host fonts.
+  - Opened/closed by the **ADS + knife gesture**: controller hold **LT + R3**,
+    or keyboard/mouse hold **right mouse + V**. Also toggles with a
+    configurable hotkey (default `+`).
   - Game **pauses while the lobby is open** and resumes when it closes.
   - Controller navigation: **D-pad** navigate, **A** select, **B** back/close,
-    **LB/RB** change category. Keyboard arrows/Enter/Esc and mouse also work.
-  - Submenus: Player, Weapons, Zombies, Round, Perks, Teleport, Hotkeys,
-    Settings. Weapons menu lists every base weapon **and its Pack-a-Punch
-    upgraded variant** as selectable entries.
+    **LB/RB** change category. Keyboard Up/Down/Enter/Esc and the mouse also
+    work; hover selection waits for real pointer movement so the centred Wine
+    cursor never steals the selection on open.
+  - Submenus use the same red header bar and centered clickable rows: Player
+    Modifications, Weapons Menu, Zombie Modifications, Round Modifications,
+    Perk Modifications, Teleport Menu, Hotkeys, Settings, plus a Back row.
+    The Weapons list pairs every base weapon with its Pack-a-Punch
+    `(Upgraded)` variant; clicking a row gives it immediately.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
-    give weapon / Pack-a-Punch, max ammo, notarget, fast_restart, quick console)
-    and verified-profile memory actions with honest `Unavailable` status when
-    a build offset is not yet verified.
+    give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
+    console) and verified-profile memory actions with honest `Unavailable`
+    status when a build offset is not yet verified.
   - Configurable hotkeys with click-to-capture, conflict indicators,
     filtering and immediate INI persistence.
-  - JetBrains Mono Nerd Font UI; Red Dot (classic lobby) default theme.
+  - Red Dot (classic lobby) is the default overlay theme; the manager GTK UI
+    uses JetBrains Mono Nerd Font when installed.
 - **Documentation**
   - Original external process-memory reader plan and tasks.
   - Architecture, build/run/install, hotkey and cheat references.
@@ -57,16 +70,17 @@ anti-cheat.
 |---|---|
 | ![Manager Play page](docs/images/manager-play.png) | ![Manager Settings](docs/images/manager-settings.png) |
 
-| In-game mod menu (Kino der Toten) | Console cheat verified (`god`) |
-|---|---|
-| ![Overlay](docs/images/overlay-menu.png) | ![God mode](docs/images/godmode-on.png) |
+| In-game lobby (main list) | Weapons menu (upgraded variants) | Console cheat verified (`god`) |
+|---|---|---|
+| ![Overlay](docs/images/overlay-menu.png) | ![Weapons menu](docs/images/overlay-weapons.png) | ![God mode](docs/images/godmode-on.png) |
 
 ## Quick start
 
 Requirements: Linux with GTK 3 development headers, `pkg-config`, `xxd`,
-`mingw-w64-gcc`, Wine, the game installed in a Wine prefix, and ideally
-`ttf-jetbrains-mono-nerd` plus the GStreamer codec packages
-(`gst-libav gst-plugins-ugly gst-plugins-bad`).
+`mingw-w64-gcc` (gcc, g++ and windres), Wine, the game installed in a Wine
+prefix, and ideally `ttf-jetbrains-mono-nerd` (manager GTK UI) plus the
+GStreamer codec packages (`gst-libav gst-plugins-ugly gst-plugins-bad`). The
+in-game lobby font is embedded in the DLL, so Wine needs no extra fonts.
 
 ```bash
 make all          # builds manager, injector and mod menu DLL
@@ -96,7 +110,7 @@ src/manager/     GTK 3 launcher (C) split into small single-purpose modules
 src/injector/    32-bit Windows injection helper (C)
 src/modmenu/     32-bit Windows overlay / cheat DLL (C++ + Dear ImGui)
 third_party/     Vendored Dear ImGui (MIT)
-assets/          Desktop entry, icon and stylesheet
+assets/          Desktop entry, icon, stylesheet and bundled Alegreya Sans (OFL) fonts
 docs/            Architecture, original reader plan, cheats, offsets, build guide
 scripts/         install / test / package helpers (shell only)
 tests/           C unit tests for manager and mod-menu pure modules

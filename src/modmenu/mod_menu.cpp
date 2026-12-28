@@ -1,5 +1,16 @@
 /*
  * mod_menu.cpp - Dear ImGui modded-lobby menu for Black Ops Zombies.
+ *
+ * Visual language (classic EnCoReV8 / BO1 modded-lobby reference):
+ *   - right-side translucent dark panel, anchored from 65px below the top
+ *     down to the bottom of a 900p screen;
+ *   - flat, square red header bar (#AD0405) with a centered white bold title;
+ *   - centered list rows, dim grey text when idle, bright white text on a
+ *     translucent red selection bar when hovered/focused/selected;
+ *   - bundled Alegreya Sans (embedded in the DLL) for the lobby typography.
+ * All geometry is expressed in 900p pixels and multiplied by ui_scale() so
+ * the layout stays proportional on 1080p/1440p/4K displays and honours the
+ * user's overlay_scale setting.
  */
 #include "mod_menu.hpp"
 
@@ -9,12 +20,15 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 #include "log.hpp"
+#include "overlay_fonts.hpp"
 #include "zm_actions.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -29,8 +43,8 @@ struct ThemeDef {
 
 const ThemeDef kThemes[] = {
     { "reddot", "Red Dot (classic lobby)",
-      ImVec4(0.98f, 0.25f, 0.24f, 1.00f), ImVec4(1.00f, 0.45f, 0.42f, 1.00f),
-      ImVec4(0.24f, 0.07f, 0.07f, 1.00f) },
+      ImVec4(0.68f, 0.016f, 0.020f, 1.00f), ImVec4(0.86f, 0.12f, 0.12f, 1.00f),
+      ImVec4(0.30f, 0.03f, 0.035f, 1.00f) },
     { "midnight", "Midnight (toxic green)",
       ImVec4(0.62f, 1.00f, 0.36f, 1.00f), ImVec4(0.72f, 1.00f, 0.53f, 1.00f),
       ImVec4(0.12f, 0.23f, 0.14f, 1.00f) },
@@ -69,13 +83,72 @@ bool contains_ci(const std::string &haystack, const std::string &needle)
 }
 
 constexpr int kTabCount = 8;
-const char *const kCategoryNames[kTabCount] = {
-    "PLAYER", "WEAPONS", "ZOMBIES", "ROUND", "PERKS", "TELEPORT", "HOTKEYS", "SETTINGS"
-};
+
+/* Top-level lobby list; plain centered labels like the reference menu. */
 const char *const kMainItems[kTabCount] = {
     "Player Menu", "Weapons Menu", "Zombies Menu", "Round Menu",
     "Perk Menu", "Teleport Menu", "Hotkeys", "Settings"
 };
+
+/* Submenu header titles (reference uses page titles such as "Main
+ * Modifications" inside the red bar). */
+const char *const kMenuTitles[kTabCount] = {
+    "Player Modifications", "Weapons Menu", "Zombie Modifications",
+    "Round Modifications", "Perk Modifications", "Teleport Menu",
+    "Hotkeys", "Settings"
+};
+
+/* 900p reference geometry, measured from the EnCoReV8 capture (640x360 is
+ * exactly 1/2.5 of 1600x900):
+ *   panel x: 390..548 of 640 -> 397px wide, 230px from the right edge
+ *   panel y: 26 of 360 -> 65px from the top, runs down to the screen bottom
+ *   header : 38px of 360 -> 95px tall
+ *   rows   : ~14.9px of 360 -> 37px pitch
+ */
+constexpr float kPanelWidth = 397.0f;
+constexpr float kPanelRightMargin = 230.0f;
+constexpr float kPanelTop = 65.0f;
+constexpr float kHeaderHeight = 95.0f;
+constexpr float kRowHeight = 37.0f;
+constexpr float kFormPad = 14.0f;
+
+bool is_classic_lobby(const ZMConfig &cfg)
+{
+    return cfg.theme == "reddot";
+}
+
+ImU32 header_color(const ZMConfig &cfg)
+{
+    if (is_classic_lobby(cfg)) {
+        return IM_COL32(173, 4, 5, 255); /* sampled #AD0405 from the video */
+    }
+    const ThemeDef &t = theme_for(cfg.theme);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(t.accent.x, t.accent.y, t.accent.z, 1.0f));
+}
+
+ImU32 selection_color(const ZMConfig &cfg)
+{
+    if (is_classic_lobby(cfg)) {
+        /* Same red as the header at ~62% alpha; over the dark panel this
+         * composites to the ~#6E0509 selection bar seen in the capture. */
+        return IM_COL32(173, 4, 5, 158);
+    }
+    const ThemeDef &t = theme_for(cfg.theme);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(t.accent.x, t.accent.y, t.accent.z, 0.48f));
+}
+
+ImU32 row_text_color(const ZMConfig &cfg, bool selected, bool dim)
+{
+    if (selected) {
+        return IM_COL32(255, 255, 255, 255);
+    }
+    if (is_classic_lobby(cfg)) {
+        /* Reference idle rows peak around RGB(95,100,105) over the dark
+         * panel, which is white at ~42% alpha; unavailable rows are dimmer. */
+        return dim ? IM_COL32(214, 218, 222, 64) : IM_COL32(214, 218, 222, 108);
+    }
+    return dim ? IM_COL32(220, 225, 230, 95) : IM_COL32(220, 225, 230, 170);
+}
 
 } /* namespace */
 
@@ -84,14 +157,17 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     ImGuiStyle &style = ImGui::GetStyle();
     style = ImGuiStyle();
     const ThemeDef &theme = theme_for(cfg.theme);
+    const bool classic = is_classic_lobby(cfg);
 
-    style.WindowPadding = ImVec2(14.0f, 12.0f);
+    /* The lobby panel draws its own full-width header, so the window has no
+     * padding; submenu bodies add their own inner padding where needed. */
+    style.WindowPadding = ImVec2(0.0f, 0.0f);
     style.FramePadding = ImVec2(10.0f, 5.0f);
     style.ItemSpacing = ImVec2(8.0f, 6.0f);
     style.ItemInnerSpacing = ImVec2(8.0f, 5.0f);
     style.CellPadding = ImVec2(8.0f, 5.0f);
-    style.ScrollbarSize = 12.0f;
-    style.GrabMinSize = 12.0f;
+    style.ScrollbarSize = classic ? 10.0f : 12.0f;
+    style.GrabMinSize = classic ? 10.0f : 12.0f;
     style.WindowRounding = 4.0f;
     style.ChildRounding = 3.0f;
     style.FrameRounding = 4.0f;
@@ -99,8 +175,8 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     style.ScrollbarRounding = 4.0f;
     style.GrabRounding = 3.0f;
     style.TabRounding = 4.0f;
-    style.WindowBorderSize = 1.0f;
-    style.ChildBorderSize = 1.0f;
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize = 0.0f;
     style.FrameBorderSize = 0.0f;
     style.TabBorderSize = 0.0f;
     style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
@@ -156,33 +232,66 @@ void mod_menu_apply_style(const ZMConfig &cfg)
     c[ImGuiCol_TextSelectedBg] = ImVec4(theme.accent.x, theme.accent.y, theme.accent.z, 0.35f);
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
 
-    /* EnCoReV8-style classic lobby palette: translucent dark gray panel,
-     * red header/selection bars, white text. */
-    if (cfg.theme == "reddot") {
-        c[ImGuiCol_WindowBg] = ImVec4(0.20f, 0.20f, 0.22f, cfg.overlay_opacity);
-        c[ImGuiCol_ChildBg] = ImVec4(0.13f, 0.13f, 0.15f, 0.65f);
-        c[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.12f, 0.13f, 0.97f);
-        c[ImGuiCol_Border] = ImVec4(0.23f, 0.23f, 0.25f, 1.00f);
-        c[ImGuiCol_Button] = ImVec4(0.19f, 0.19f, 0.21f, 1.00f);
-        c[ImGuiCol_ButtonHovered] = ImVec4(0.45f, 0.08f, 0.09f, 1.00f);
-        c[ImGuiCol_ButtonActive] = ImVec4(0.62f, 0.08f, 0.09f, 1.00f);
-        c[ImGuiCol_FrameBg] = ImVec4(0.17f, 0.17f, 0.19f, 1.00f);
-        c[ImGuiCol_FrameBgHovered] = ImVec4(0.26f, 0.10f, 0.11f, 1.00f);
-        c[ImGuiCol_FrameBgActive] = ImVec4(0.36f, 0.10f, 0.11f, 1.00f);
-        c[ImGuiCol_Header] = ImVec4(0.72f, 0.05f, 0.06f, 1.00f);
-        c[ImGuiCol_HeaderHovered] = ImVec4(0.80f, 0.08f, 0.08f, 1.00f);
-        c[ImGuiCol_HeaderActive] = ImVec4(0.65f, 0.04f, 0.05f, 1.00f);
-        c[ImGuiCol_TextSelectedBg] = ImVec4(0.72f, 0.05f, 0.06f, 0.45f);
+    /* Classic lobby palette: flat edges, near-black translucent panel, deep
+     * red header/selection/actions, grey borders and white text. */
+    if (classic) {
+        style.WindowRounding = 0.0f;
+        style.ChildRounding = 0.0f;
+        style.FrameRounding = 0.0f;
+        style.PopupRounding = 0.0f;
+        style.ScrollbarRounding = 0.0f;
+        style.GrabRounding = 0.0f;
+        style.TabRounding = 0.0f;
+        c[ImGuiCol_Text] = ImVec4(0.92f, 0.93f, 0.94f, 1.00f);
+        c[ImGuiCol_TextDisabled] = ImVec4(0.60f, 0.62f, 0.64f, 1.00f);
+        /* Panel depth: measured ~0.6 alpha of near-black over the game. */
+        c[ImGuiCol_WindowBg] = ImVec4(0.030f, 0.035f, 0.040f, cfg.overlay_opacity * 0.75f);
+        c[ImGuiCol_ChildBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        c[ImGuiCol_PopupBg] = ImVec4(0.045f, 0.050f, 0.055f, 0.98f);
+        c[ImGuiCol_Border] = ImVec4(0.25f, 0.25f, 0.27f, 0.35f);
+        c[ImGuiCol_FrameBg] = ImVec4(0.10f, 0.10f, 0.11f, 0.92f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.30f, 0.04f, 0.045f, 0.95f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.45f, 0.04f, 0.05f, 0.95f);
+        c[ImGuiCol_Button] = ImVec4(0.12f, 0.12f, 0.13f, 0.95f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.68f, 0.016f, 0.02f, 0.92f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.52f, 0.012f, 0.016f, 0.95f);
+        c[ImGuiCol_Header] = ImVec4(0.68f, 0.016f, 0.02f, 0.35f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.68f, 0.016f, 0.02f, 0.62f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.68f, 0.016f, 0.02f, 0.78f);
+        c[ImGuiCol_CheckMark] = ImVec4(0.95f, 0.18f, 0.18f, 1.00f);
+        c[ImGuiCol_SliderGrab] = ImVec4(0.80f, 0.08f, 0.09f, 1.00f);
+        c[ImGuiCol_SliderGrabActive] = ImVec4(0.95f, 0.20f, 0.20f, 1.00f);
+        c[ImGuiCol_ScrollbarBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.25f);
+        c[ImGuiCol_ScrollbarGrab] = ImVec4(0.55f, 0.07f, 0.08f, 0.85f);
+        c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.70f, 0.08f, 0.09f, 0.95f);
+        c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.85f, 0.10f, 0.10f, 1.00f);
+        c[ImGuiCol_Separator] = ImVec4(0.34f, 0.35f, 0.37f, 0.55f);
+        c[ImGuiCol_TableHeaderBg] = ImVec4(0.08f, 0.08f, 0.09f, 0.92f);
+        c[ImGuiCol_TableBorderStrong] = ImVec4(0.28f, 0.29f, 0.31f, 0.55f);
+        c[ImGuiCol_TableBorderLight] = ImVec4(0.22f, 0.23f, 0.25f, 0.40f);
+        c[ImGuiCol_TextSelectedBg] = ImVec4(0.68f, 0.016f, 0.02f, 0.55f);
+        c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
     }
 
     style.ScaleAllSizes(cfg.overlay_scale);
-    ImGuiIO &io = ImGui::GetIO();
-    io.FontGlobalScale = cfg.overlay_scale;
+    ImGui::GetIO().FontGlobalScale = cfg.overlay_scale;
 }
 
 ModMenu::ModMenu(Cheats &cheats, HotkeyManager &hotkeys, ZMConfig &cfg, GameBridge &bridge)
     : cheats_(cheats), hotkeys_(hotkeys), cfg_(cfg), bridge_(bridge)
 {
+}
+
+float ModMenu::ui_scale() const
+{
+    float s = (float)cfg_.overlay_scale * (ImGui::GetIO().DisplaySize.y / 900.0f);
+    return s > 0.35f ? s : 0.35f;
+}
+
+float ModMenu::form_avail() const
+{
+    const float w = ImGui::GetContentRegionAvail().x - kFormPad * ui_scale();
+    return w > 40.0f ? w : 40.0f;
 }
 
 void ModMenu::notify(const std::string &message, bool error)
@@ -231,25 +340,38 @@ void ModMenu::run_console_sequence(const char *label, std::initializer_list<cons
     notify(buf, false);
 }
 
-void ModMenu::section(const char *title)
+void ModMenu::note(const char *text, bool warning)
 {
-    ImGui::Spacing();
-    ImGui::TextColored(theme_for(cfg_.theme).accent, "[ %s ]", title);
-    ImGui::Separator();
-}
-
-void ModMenu::unsupported_note(const char *text)
-{
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.74f, 0.40f, 1.0f));
-    ImGui::TextWrapped("%s", text);
-    ImGui::PopStyleColor();
+    if (warning) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.73f, 0.42f, 1.0f));
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.66f, 0.68f, 0.70f, 1.0f));
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+    }
 }
 
 void ModMenu::on_menu_opened()
 {
+    /* Always start at the main lobby list; the previous submenu is dropped on
+     * close so reopening the lobby behaves like a fresh mod menu. */
+    selected_tab_ = -1;
+    main_selected_ = 0;
     menu_needs_focus_ = true;
+    submenu_focus_first_ = false;
+    mouse_moved_ = false;
+    mouse_pos_valid_ = false;
+    menu_open_time_ = ImGui::GetTime();
     prev_gamepad_buttons_ = 0;
     controller_seen_ = false;
+    /* ImGui only runs frames while the lobby is open, so keys released while
+     * it was closed (e.g. Escape that closed the lobby) would still look held
+     * on the first frame after reopening. Release all stale input state. */
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::GetIO().ClearInputKeys();
+    }
 }
 
 void ModMenu::poll_controller(bool &show_menu)
@@ -290,13 +412,16 @@ void ModMenu::poll_controller(bool &show_menu)
         }
         if (pressed & XINPUT_GAMEPAD_A) {
             selected_tab_ = main_selected_;
+            submenu_focus_first_ = true;
         }
         if (pressed & XINPUT_GAMEPAD_B) {
             show_menu = false;
             ZM_LOG_INFO("Controller B pressed: closing mod lobby");
         }
     } else {
-        /* Submenu: B goes back to the lobby list; LB/RB cycle categories. */
+        /* Submenu: B goes back to the lobby list; LB/RB cycle categories.
+         * D-pad/A navigation inside the page is handled by ImGui's gamepad
+         * navigation on the submenu's real widgets/rows. */
         if (pressed & XINPUT_GAMEPAD_B) {
             selected_tab_ = -1;
         }
@@ -311,24 +436,66 @@ void ModMenu::poll_controller(bool &show_menu)
 
 void ModMenu::draw_lobby_header(const char *title)
 {
-    const float scale = cfg_.overlay_scale;
-    const float width = ImGui::GetContentRegionAvail().x;
-    const float height = 32.0f * scale;
-    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float s = ui_scale();
+    const float width = ImGui::GetWindowWidth();
+    const float height = kHeaderHeight * s;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), IM_COL32(184, 12, 15, 255));
-    ImVec2 text_size = ImGui::CalcTextSize(title);
+
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), header_color(cfg_));
+    ImGui::PushFont(overlay::fonts().title);
+    const ImVec2 text_size = ImGui::CalcTextSize(title);
     dl->AddText(ImVec2(p.x + (width - text_size.x) * 0.5f,
                        p.y + (height - text_size.y) * 0.5f),
                 IM_COL32(255, 255, 255, 255), title);
+    ImGui::PopFont();
+
+    /* Reserve the header area and park the cursor flush at its bottom edge
+     * (no ItemSpacing gap) so rows/submenus start directly under the red bar. */
     ImGui::Dummy(ImVec2(width, height));
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + height));
+}
+
+bool ModMenu::lobby_row(const char *label, bool enabled, bool dim, bool selected)
+{
+    const float s = ui_scale();
+    const float row_h = kRowHeight * s;
+    const float width = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+
+    ImGui::PushID(label);
+    bool pressed = false;
+    if (enabled) {
+        pressed = ImGui::InvisibleButton("##row", ImVec2(width, row_h));
+    } else {
+        ImGui::BeginDisabled();
+        (void)ImGui::InvisibleButton("##row", ImVec2(width, row_h));
+        ImGui::EndDisabled();
+    }
+    const bool hovered = enabled && mouse_moved_ &&
+                         (ImGui::IsItemHovered() || ImGui::IsItemActive());
+    const bool focused = enabled && ImGui::IsItemFocused();
+    ImGui::PopID();
+
+    const bool highlight = selected || pressed || hovered || focused;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (highlight) {
+        dl->AddRectFilled(p, ImVec2(p.x + width, p.y + row_h), selection_color(cfg_));
+    }
+    const ImVec2 ts = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2(p.x + (width - ts.x) * 0.5f, p.y + (row_h - ts.y) * 0.5f),
+                row_text_color(cfg_, highlight, dim || !enabled), label);
+
+    /* Remove the inter-item vertical gap so consecutive rows form the tight
+     * vertical stack shown in the reference menu. */
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
+    return pressed;
 }
 
 void ModMenu::draw_main_menu(bool &show_menu)
 {
-    const float scale = cfg_.overlay_scale;
-    draw_lobby_header("ZOMBIES MANAGER v" ZM_VERSION);
-    ImGui::Spacing();
+    const float s = ui_scale();
+    draw_lobby_header("Zombies Manager v" ZM_VERSION);
 
     if (!hotkeys_.capturing()) {
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
@@ -339,6 +506,7 @@ void ModMenu::draw_main_menu(bool &show_menu)
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
             selected_tab_ = main_selected_;
+            submenu_focus_first_ = true;
             return;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
@@ -346,74 +514,75 @@ void ModMenu::draw_main_menu(bool &show_menu)
             return;
         }
     }
-
-    const float row_h = 25.0f * scale;
-    const float row_w = ImGui::GetContentRegionAvail().x;
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    for (int i = 0; i < kTabCount; ++i) {
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##lobby_item", ImVec2(row_w, row_h))) {
-            main_selected_ = i;
-            selected_tab_ = i;
-        }
-        if (ImGui::IsItemHovered()) {
-            main_selected_ = i;
-        }
-        ImGui::PopID();
-
-        const bool selected = (i == main_selected_);
-        if (selected) {
-            dl->AddRectFilled(p, ImVec2(p.x + row_w, p.y + row_h),
-                              IM_COL32(184, 12, 15, 255));
-        }
-        const char *label = kMainItems[i];
-        ImVec2 ts = ImGui::CalcTextSize(label);
-        dl->AddText(ImVec2(p.x + (row_w - ts.x) * 0.5f, p.y + (row_h - ts.y) * 0.5f),
-                    selected ? IM_COL32(255, 255, 255, 255) : IM_COL32(205, 205, 205, 255),
-                    label);
+    if (main_selected_ < 0 || main_selected_ >= kTabCount) {
+        main_selected_ = 0;
     }
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextDisabled("D-Pad Navigate   A Select   B Close");
-    ImGui::TextDisabled("ADS + Knife: Open / Close");
+    const float row_h = kRowHeight * s;
+    const float width = ImGui::GetWindowWidth();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < kTabCount; ++i) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(i);
+        ImGui::InvisibleButton("##lobby_item", ImVec2(width, row_h));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool clicked = ImGui::IsItemClicked();
+        ImGui::PopID();
+        if (hovered && mouse_moved_) {
+            main_selected_ = i;
+        }
+        const bool selected = (i == main_selected_);
+        if (selected) {
+            dl->AddRectFilled(p, ImVec2(p.x + width, p.y + row_h), selection_color(cfg_));
+        }
+        const char *label = kMainItems[i];
+        const ImVec2 ts = ImGui::CalcTextSize(label);
+        dl->AddText(ImVec2(p.x + (width - ts.x) * 0.5f, p.y + (row_h - ts.y) * 0.5f),
+                    row_text_color(cfg_, selected, false), label);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
+        if (clicked) {
+            main_selected_ = i;
+            selected_tab_ = i;
+            submenu_focus_first_ = true;
+            return;
+        }
+    }
 }
 
 void ModMenu::draw_submenu(bool &show_menu)
 {
     (void)show_menu;
-    const float scale = cfg_.overlay_scale;
     if (selected_tab_ < 0 || selected_tab_ >= kTabCount) {
         selected_tab_ = -1;
         return;
     }
-    char header_title[64];
-    snprintf(header_title, sizeof(header_title), "%s MENU", kCategoryNames[selected_tab_]);
-    draw_lobby_header(header_title);
-    ImGui::Spacing();
-
-    if (ImGui::SmallButton("[ < BACK ]")) {
+    const float s = ui_scale();
+    draw_lobby_header(kMenuTitles[selected_tab_]);
+    if (!hotkeys_.capturing() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        /* Leave exactly one level per key press: Escape inside a submenu goes
+         * back to the main list, Escape on the main list closes the lobby. */
         selected_tab_ = -1;
         return;
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("B / Esc: Back");
 
-    if (hotkeys_.capturing()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.72f, 0.35f, 1.0f));
-        ImGui::TextWrapped("Capturing hotkey for '%s' - press a key combination, or Esc to cancel.",
-                           zm_hotkey_config_key((ZmActionId)hotkeys_.capture_action()));
-        ImGui::PopStyleColor();
-    }
-
-    const float footer_h = 20.0f * scale;
-    float body_h = ImGui::GetContentRegionAvail().y - footer_h;
-    if (body_h < 80.0f) {
-        body_h = 80.0f;
-    }
-    if (ImGui::BeginChild("##sub_body", ImVec2(0.0f, body_h),
-                          ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 8.0f * s));
+    ImGui::PushID(selected_tab_);
+    if (ImGui::BeginChild("##sub_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened)) {
+        if (submenu_focus_first_) {
+            ImGui::SetWindowFocus();
+            submenu_focus_first_ = false;
+        }
+        if (hotkeys_.capturing()) {
+            ImGui::PushFont(overlay::fonts().small);
+            ImGui::Indent(kFormPad * s);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.98f, 0.74f, 0.38f, 1.0f));
+            ImGui::TextWrapped("Capturing hotkey for '%s' - press a key combination, or Esc to cancel.",
+                               zm_hotkey_config_key((ZmActionId)hotkeys_.capture_action()));
+            ImGui::PopStyleColor();
+            ImGui::Unindent(kFormPad * s);
+            ImGui::PopFont();
+            ImGui::Spacing();
+        }
         switch (selected_tab_) {
         case 0: draw_player_tab(); break;
         case 1: draw_weapons_tab(); break;
@@ -425,11 +594,15 @@ void ModMenu::draw_submenu(bool &show_menu)
         case 7: draw_settings_tab(); break;
         default: break;
         }
+        ImGui::Spacing();
+        if (lobby_row("Back")) {
+            selected_tab_ = -1;
+        }
+        ImGui::Spacing();
     }
     ImGui::EndChild();
-
-    ImGui::Separator();
-    ImGui::TextDisabled("ADS + Knife: Open/Close  |  LB/RB: Change category");
+    ImGui::PopID();
+    ImGui::PopStyleVar();
 }
 
 void ModMenu::draw(bool &show_menu)
@@ -441,25 +614,29 @@ void ModMenu::draw(bool &show_menu)
     if (selected_tab_ >= kTabCount) {
         selected_tab_ = -1;
     }
-    if (selected_tab_ >= 0 && !hotkeys_.capturing() &&
-        ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        selected_tab_ = -1;
+
+    /* Arm pointer hover selection only after the cursor really moves. The
+     * first 250 ms are ignored because Wine recentres the pointer when the
+     * cursor is released on menu open. */
+    const ImVec2 mouse = io.MousePos;
+    const double now = ImGui::GetTime();
+    if (!mouse_pos_valid_ || now - menu_open_time_ < 0.25) {
+        mouse_pos_valid_ = true;
+        mouse_last_x_ = mouse.x;
+        mouse_last_y_ = mouse.y;
+    } else if (fabsf(mouse.x - mouse_last_x_) > 2.0f || fabsf(mouse.y - mouse_last_y_) > 2.0f) {
+        mouse_moved_ = true;
+        mouse_last_x_ = mouse.x;
+        mouse_last_y_ = mouse.y;
     }
 
-    /* Live opacity update for the main window background. */
-    ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = cfg_.overlay_opacity;
-
-    const float scale = cfg_.overlay_scale;
-    const float desired_w = 400.0f * scale;
-    const float max_w = io.DisplaySize.x * 0.42f;
-    const float win_w = desired_w < max_w ? desired_w : max_w;
-    const float main_h = 24.0f * scale + 32.0f * scale + 12.0f * scale +
-                         (float)kTabCount * 25.0f * scale + 70.0f * scale;
-    const float win_h = (selected_tab_ < 0) ? main_h : io.DisplaySize.y * 0.82f;
-
+    const float s = ui_scale();
+    const float win_w = kPanelWidth * s;
+    const float win_h = io.DisplaySize.y - kPanelTop * s;
     ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 8.0f * scale, io.DisplaySize.y * 0.06f),
-                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - kPanelRightMargin * s - win_w,
+                                   kPanelTop * s),
+                            ImGuiCond_Always);
     if (menu_needs_focus_) {
         ImGui::SetNextWindowFocus();
         menu_needs_focus_ = false;
@@ -467,10 +644,16 @@ void ModMenu::draw(bool &show_menu)
 
     bool open = true;
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize;
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                             ImGuiWindowFlags_NoSavedSettings;
     if (selected_tab_ < 0) {
-        flags |= ImGuiWindowFlags_NoScrollbar;
+        /* The main list handles keyboard/gamepad input itself; NoNav stops
+         * ImGui from also activating the invisible row behind our back. */
+        flags |= ImGuiWindowFlags_NoNav;
     }
+
+    ImGui::PushFont(overlay::fonts().ui);
     if (ImGui::Begin("##zombies_lobby", &open, flags)) {
         if (selected_tab_ < 0) {
             draw_main_menu(show_menu);
@@ -479,6 +662,7 @@ void ModMenu::draw(bool &show_menu)
         }
     }
     ImGui::End();
+    ImGui::PopFont();
 
     if (!open) {
         show_menu = false;
@@ -492,55 +676,49 @@ void ModMenu::draw(bool &show_menu)
 
 void ModMenu::draw_player_tab()
 {
-    const ThemeDef &theme = theme_for(cfg_.theme);
-    section("SURVIVABILITY");
-    if (!console_ready()) {
-        unsupported_note("Console bridge is disabled. Enable 'Developer console' in the launcher "
-                         "and relaunch to use god mode / noclip.");
-    }
-    ImGui::BeginDisabled(!console_ready());
-    if (ImGui::Button(cheats_.god_on ? "God mode: ON  (F1)" : "God mode: OFF  (F1)", ImVec2(240, 0))) {
+    const float s = ui_scale();
+    const bool console = console_ready();
+    const bool points = cheats_.points_supported();
+
+    if (lobby_row(cheats_.god_on ? "Toggle Godmode (ON)" : "Toggle Godmode (OFF)", console)) {
         action(cheats_.toggle_god());
     }
-    ImGui::SameLine();
-    if (ImGui::Button(cheats_.noclip_on ? "Noclip: ON  (F2)" : "Noclip: OFF  (F2)", ImVec2(240, 0))) {
+    if (lobby_row(cheats_.noclip_on ? "Toggle Noclip (ON)" : "Toggle Noclip (OFF)", console)) {
         action(cheats_.toggle_noclip());
     }
-    ImGui::EndDisabled();
-    ImGui::TextDisabled("God mode and noclip are submitted to the engine console via Cbuf_AddText (sv_cheats 1 is issued first).");
-
-    section("POINTS");
-    if (cheats_.points_supported()) {
-        int current = 0;
-        ActionResult r = cheats_.read_points(current);
-        if (r.ok) {
-            ImGui::TextColored(theme.accent, "Current points: %d", current);
-        } else {
-            ImGui::TextDisabled("Current points: not resolvable right now");
-        }
-    } else {
-        unsupported_note("Points editing requires a verified local-player pointer path for this "
-                         "build. See docs/offset-research.md (no offsets are guessed).");
+    if (lobby_row("Add 500 Points", true, !points)) {
+        action(cheats_.add_points(500));
     }
-    ImGui::BeginDisabled(!cheats_.points_supported());
-    ImGui::SetNextItemWidth(180);
-    ImGui::InputInt("Points value", &cheats_.points_input, 100, 1000);
-    if (ImGui::Button("+500"))  { action(cheats_.add_points(500)); }
-    ImGui::SameLine();
-    if (ImGui::Button("+1000")) { action(cheats_.add_points(1000)); }
-    ImGui::SameLine();
-    if (ImGui::Button("+5000")) { action(cheats_.add_points(5000)); }
-    ImGui::SameLine();
-    if (ImGui::Button("+10000")) { action(cheats_.add_points(10000)); }
-    ImGui::SameLine();
-    if (ImGui::Button("Set points")) { action(cheats_.set_points(cheats_.points_input)); }
-    ImGui::EndDisabled();
+    if (lobby_row("Add 1000 Points", true, !points)) {
+        action(cheats_.add_points(1000));
+    }
+    if (lobby_row("Add 5000 Points", true, !points)) {
+        action(cheats_.add_points(5000));
+    }
+    if (lobby_row("Add 10000 Points", true, !points)) {
+        action(cheats_.add_points(10000));
+    }
+    if (lobby_row("Set Points To Value", true, !points)) {
+        action(cheats_.set_points(cheats_.points_input));
+    }
 
-    section("STATUS");
-    ImGui::TextDisabled("Build profile: %s  ·  Console: %s  ·  Player offsets: %s",
-                        "v" ZM_VERSION,
-                        console_ready() ? "ready" : "disabled",
-                        cheats_.points_supported() ? "verified" : "not verified");
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    if (!console) {
+        note("Console bridge disabled: enable 'Developer console' in the launcher and relaunch.", true);
+    }
+    ImGui::SetNextItemWidth(150.0f * s);
+    ImGui::InputInt("Points value", &cheats_.points_input, 100, 1000);
+    if (!points) {
+        note("Points editing needs a verified local-player pointer path for this build "
+             "(see docs/offset-research.md; no offsets are guessed).", true);
+    }
+    ImGui::TextDisabled("Build profile v%s  |  Console: %s  |  Player offsets: %s",
+                        ZM_VERSION, console ? "ready" : "disabled",
+                        points ? "verified" : "not verified");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -549,76 +727,58 @@ void ModMenu::draw_player_tab()
 
 void ModMenu::draw_weapons_tab()
 {
-    section("GIVE WEAPON (CONSOLE)");
-    if (!console_ready()) {
-        unsupported_note("Console bridge is disabled. Enable 'Developer console' in the launcher and relaunch.");
-    }
-    ImGui::BeginDisabled(!console_ready());
+    const float s = ui_scale();
+    const bool console = console_ready();
 
     int weapon_count = 0;
     const WeaponOption *weapon_list = Cheats::weapons(weapon_count);
-    if (cheats_.selected_weapon < 0 || cheats_.selected_weapon >= weapon_count) {
-        cheats_.selected_weapon = 0;
+    if (weapon_list == nullptr) {
+        weapon_count = 0;
     }
-    ImGui::SetNextItemWidth(280);
-    if (ImGui::BeginCombo("Weapon", weapon_list[cheats_.selected_weapon].label)) {
-        for (int i = 0; i < weapon_count; ++i) {
-            bool selected = (i == cheats_.selected_weapon);
-            if (ImGui::Selectable(weapon_list[i].label, selected)) {
-                cheats_.selected_weapon = i;
-            }
-            if (selected) {
-                ImGui::SetItemDefaultFocus();
-            }
+    for (int i = 0; i < weapon_count; ++i) {
+        if (lobby_row(weapon_list[i].label, console)) {
+            cheats_.selected_weapon = i;
+            action(cheats_.give_weapon(weapon_list[i].id, false));
         }
-        ImGui::EndCombo();
     }
-    const char *selected_id = weapon_list[cheats_.selected_weapon].id;
-    ImGui::TextDisabled("Script id: %s  (upgraded variants are selectable in the list too)", selected_id);
-
-    if (ImGui::Button("Give weapon", ImVec2(180, 0))) {
-        action(cheats_.give_weapon(selected_id, false));
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Give Pack-a-Punch", ImVec2(180, 0))) {
-        action(cheats_.give_weapon(selected_id, true));
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Max ammo", ImVec2(140, 0))) {
+    if (lobby_row("Refill Ammo", console)) {
         action(cheats_.max_ammo());
     }
+    if (lobby_row("Give Upgraded Starter Pack", console)) {
+        run_console_sequence("Upgraded starter pack",
+                             { "give m1911_upgraded_zm", "give mp5k_upgraded_zm" });
+    }
+    if (lobby_row("Give Ray Gun + Monkey Bombs", console)) {
+        run_console_sequence("Wonder pack",
+                             { "give ray_gun_zm", "give zombie_cymbal_monkey" });
+    }
 
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
-    ImGui::SetNextItemWidth(260);
-    ImGui::InputText("Custom weapon id", &cheats_.custom_weapon_id);
-    if (ImGui::Button("Give custom", ImVec2(180, 0)) && !cheats_.custom_weapon_id.empty()) {
+    if (weapon_count > 0 && cheats_.selected_weapon >= 0 &&
+        cheats_.selected_weapon < weapon_count) {
+        ImGui::TextDisabled("Selected for F5: %s  (%s)",
+                            weapon_list[cheats_.selected_weapon].label,
+                            weapon_list[cheats_.selected_weapon].id);
+    }
+    ImGui::TextDisabled("Custom weapon id");
+    ImGui::SetNextItemWidth(form_avail());
+    ImGui::InputText("##custom_weapon_id", &cheats_.custom_weapon_id);
+    const float half = (form_avail() - 8.0f * s) * 0.5f;
+    if (ImGui::Button("Give Custom", ImVec2(half, 0.0f)) && !cheats_.custom_weapon_id.empty()) {
         action(cheats_.give_weapon(cheats_.custom_weapon_id, false));
     }
     ImGui::SameLine();
-    if (ImGui::Button("Give custom upgraded", ImVec2(180, 0)) && !cheats_.custom_weapon_id.empty()) {
+    if (ImGui::Button("Give Custom Upgraded", ImVec2(half, 0.0f)) &&
+        !cheats_.custom_weapon_id.empty()) {
         action(cheats_.give_weapon(cheats_.custom_weapon_id, true));
     }
-    ImGui::EndDisabled();
-
-    section("UPGRADED STARTER PACK");
-    ImGui::TextWrapped("Queues console give commands for upgraded M1911 and MP5K as soon as you spawn. "
-                       "This gives the weapons in the current match; overriding the spawn loadout "
-                       "itself needs a verified loadout offset.");
-    ImGui::BeginDisabled(!console_ready());
-    if (ImGui::Button("Give upgraded starter pack", ImVec2(260, 0))) {
-        run_console_sequence("Upgraded starter pack", { "give m1911_upgraded_zm", "give mp5k_upgraded_zm" });
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Give Ray Gun + Monkey Bombs", ImVec2(240, 0))) {
-        run_console_sequence("Wonder pack", { "give ray_gun_zm", "give zombie_cymbal_monkey" });
-    }
-    ImGui::EndDisabled();
-
-    section("NOTES");
-    ImGui::TextWrapped("Weapon ids follow the BO1 Zombies asset names (for example rottweil72_zm = Olympia, "
-                       "ithaca_zm = Stakeout, zombie_cymbal_monkey = Monkey Bomb). Every weapon's "
-                       "Pack-a-Punch variant is listed as a separate '(Upgraded)' entry; the custom "
-                       "id field accepts any script name.");
+    note("Click any weapon row to give it immediately. Base weapons and their "
+         "Pack-a-Punch variants are listed together; ids follow BO1 Zombies "
+         "asset names (Olympia = rottweil72_zm, Stakeout = ithaca_zm).");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -627,41 +787,45 @@ void ModMenu::draw_weapons_tab()
 
 void ModMenu::draw_zombies_tab()
 {
-    section("CONSOLE CONTROL");
-    ImGui::BeginDisabled(!console_ready());
-    if (ImGui::Button("Zombies ignore me (notarget)", ImVec2(240, 0))) {
+    const float s = ui_scale();
+    const bool console = console_ready();
+
+    if (lobby_row("Zombies Ignore Me (notarget)", console)) {
         action(cheats_.console_command("notarget"));
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Quick restart (fast_restart)", ImVec2(240, 0))) {
+    if (lobby_row("Quick Restart (fast_restart)", console)) {
         action(cheats_.quick_restart());
     }
-    ImGui::EndDisabled();
-    ImGui::TextDisabled("notarget toggles zombie target acquisition via the developer console.");
-
-    section("ENTITY CONTROLS");
-    unsupported_note("Kill all, freeze zombies, stop spawning and health/damage multipliers need "
-                     "verified entity-list and AI offsets for this build (v0.1.0 ships none). "
-                     "The controls below are shown for transparency and are disabled until offsets exist.");
-    ImGui::BeginDisabled(true);
-    if (ImGui::Button("Kill all zombies", ImVec2(200, 0))) {
+    if (lobby_row("Kill All Zombies", true, true)) {
         action(cheats_.kill_zombies());
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Freeze zombies: OFF", ImVec2(200, 0))) {
+    if (lobby_row(cheats_.freeze_zombies_on ? "Freeze Zombies (ON)" : "Freeze Zombies (OFF)", true, true)) {
         action(cheats_.toggle_freeze_zombies());
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Stop spawning: OFF", ImVec2(200, 0))) {
+    if (lobby_row("Stop Spawning Zombies", true, true)) {
         (void)cheats_.stop_spawning_on;
+        notify("Stop spawning unavailable: no verified entity/AI offset for this build", true);
     }
-    ImGui::SliderFloat("Zombie health multiplier", &cheats_.zombie_health_multiplier, 1.0f, 10.0f, "%.1fx");
-    ImGui::SliderFloat("Zombie damage multiplier", &cheats_.zombie_damage_multiplier, 1.0f, 10.0f, "%.1fx");
-    ImGui::EndDisabled();
 
-    section("POWER-UPS");
-    ImGui::TextWrapped("Power-up spawning is not exposed by a verified console command or offset yet. "
-                       "When the entity/api mapping is researched it will be added here.");
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    note("notarget toggles zombie target acquisition via the developer console. "
+         "Kill/freeze/stop-spawning and the health/damage multipliers need verified "
+         "entity-list and AI offsets for this build.", true);
+    ImGui::BeginDisabled();
+    ImGui::TextDisabled("Zombie health multiplier");
+    ImGui::SetNextItemWidth(form_avail());
+    ImGui::SliderFloat("##zombie_health_multiplier", &cheats_.zombie_health_multiplier,
+                       1.0f, 10.0f, "%.1fx");
+    ImGui::TextDisabled("Zombie damage multiplier");
+    ImGui::SetNextItemWidth(form_avail());
+    ImGui::SliderFloat("##zombie_damage_multiplier", &cheats_.zombie_damage_multiplier,
+                       1.0f, 10.0f, "%.1fx");
+    ImGui::EndDisabled();
+    note("Power-up spawning is not exposed by a verified console command or offset yet.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -670,49 +834,39 @@ void ModMenu::draw_zombies_tab()
 
 void ModMenu::draw_round_tab()
 {
-    section("ROUND CONTROL");
-    if (!cheats_.round_supported()) {
-        unsupported_note("Round editing requires a verified round-counter pointer path for this build. "
-                         "See docs/offset-research.md; no offsets are guessed.");
-    } else {
+    const float s = ui_scale();
+    const bool supported = cheats_.round_supported();
+
+    if (lobby_row("Next Round", true, !supported)) {
+        action(cheats_.next_round());
+    }
+    if (lobby_row("Set Round To Value", true, !supported)) {
+        action(cheats_.set_round(cheats_.round_input));
+    }
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    if (supported) {
         int current = 0;
         ActionResult r = cheats_.read_round(current);
         if (r.ok) {
-            ImGui::TextColored(theme_for(cfg_.theme).accent, "Current round: %d", current);
+            ImGui::Text("Current round: %d", current);
         } else {
             ImGui::TextDisabled("Current round: not resolvable right now");
         }
+    } else {
+        note("Round editing needs a verified round-counter pointer path for this build "
+             "(see docs/offset-research.md; no offsets are guessed).", true);
     }
-    ImGui::BeginDisabled(!cheats_.round_supported());
-    ImGui::SetNextItemWidth(160);
+    ImGui::SetNextItemWidth(140.0f * s);
     ImGui::InputInt("Round value", &cheats_.round_input, 1, 5);
     if (cheats_.round_input < 1) {
         cheats_.round_input = 1;
     }
-    if (ImGui::Button("Set round", ImVec2(150, 0))) {
-        action(cheats_.set_round(cheats_.round_input));
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Next round (F8)", ImVec2(150, 0))) {
-        action(cheats_.next_round());
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("-1", ImVec2(60, 0))) {
-        cheats_.round_input = std::max(1, cheats_.round_input - 1);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("+1", ImVec2(60, 0))) {
-        cheats_.round_input += 1;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("+5", ImVec2(60, 0))) {
-        cheats_.round_input += 5;
-    }
-    ImGui::EndDisabled();
-
-    section("NOTES");
-    ImGui::TextWrapped("The round counter is read/written directly once its verified pointer path is configured. "
-                       "Changing it can desync wave scripts; use it in solo matches only.");
+    note("Changing the round counter can desync wave scripts; use it in solo matches only.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -721,29 +875,25 @@ void ModMenu::draw_round_tab()
 
 void ModMenu::draw_perks_tab()
 {
-    section("PERKS");
-    unsupported_note("Perk ownership lives in engine structures rather than a stable console command. "
-                     "Granting perks requires verified perk-array offsets for this build; the actions "
-                     "below report unavailable until that research is added.");
-    if (ImGui::Button("Grant all perks (F6)", ImVec2(220, 0))) {
+    const float s = ui_scale();
+    if (lobby_row("Grant All Perks", true, true)) {
         action(cheats_.all_perks());
     }
-    ImGui::Spacing();
-    int count = Cheats::perk_count();
+    const int count = Cheats::perk_count();
     for (int i = 0; i < count; ++i) {
-        ImGui::PushID(i);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(Cheats::perk_name(i));
-        ImGui::SameLine(300.0f * cfg_.overlay_scale);
-        ImGui::BeginDisabled(true);
-        if (ImGui::Button("Grant", ImVec2(110, 0))) {
+        if (lobby_row(Cheats::perk_name(i), true, !cheats_.perk_active[i])) {
             action(cheats_.grant_perk(Cheats::perk_name(i)));
         }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::TextDisabled(cheats_.perk_active[i] ? "active" : "not granted");
-        ImGui::PopID();
     }
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    note("Perk ownership lives in engine structures rather than a stable console "
+         "command. Granting perks needs verified perk-array offsets for this build, "
+         "so the actions report unavailable until that research is added.", true);
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -752,55 +902,62 @@ void ModMenu::draw_perks_tab()
 
 void ModMenu::draw_teleport_tab()
 {
-    section("POSITION SLOTS");
-    if (!cheats_.position_supported()) {
-        unsupported_note("Save/teleport needs a verified local-player position offset for this build. "
-                         "Slot memory still works for testing the UI, but reading/writing the game "
-                         "position stays disabled until the offset is added to signatures.hpp.");
+    const float s = ui_scale();
+    const bool supported = cheats_.position_supported();
+
+    if (cheats_.teleport_slot < 0 || cheats_.teleport_slot > 2) {
+        cheats_.teleport_slot = 0;
     }
-    ImGui::TextUnformatted("Active slot");
     for (int i = 0; i < 3; ++i) {
-        if (i > 0) ImGui::SameLine();
         char label[32];
         snprintf(label, sizeof(label), "Slot %d", i + 1);
-        if (ImGui::RadioButton(label, &cheats_.teleport_slot, i)) {
-            /* selection only; coordinates are shown below */
+        if (lobby_row(label, true, false, cheats_.teleport_slot == i)) {
+            cheats_.teleport_slot = i;
         }
     }
-    int slot = cheats_.teleport_slot;
-    if (cheats_.teleport_saved[slot]) {
-        ImGui::TextColored(theme_for(cfg_.theme).accent, "Saved: %.1f, %.1f, %.1f",
-                           cheats_.teleport_pos[slot][0], cheats_.teleport_pos[slot][1],
-                           cheats_.teleport_pos[slot][2]);
-    } else {
-        ImGui::TextDisabled("Slot %d is empty", slot + 1);
-    }
-    if (ImGui::Button("Save current position (F9)", ImVec2(230, 0))) {
+    const int slot = cheats_.teleport_slot;
+    char save_label[64];
+    char tp_label[64];
+    snprintf(save_label, sizeof(save_label), "Save Current Position (Slot %d)", slot + 1);
+    snprintf(tp_label, sizeof(tp_label), "Teleport To Slot %d", slot + 1);
+    if (lobby_row(save_label, true, !supported)) {
         action(cheats_.save_position(slot));
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Teleport to slot (F10)", ImVec2(230, 0))) {
+    if (lobby_row(tp_label, true, !supported)) {
         action(cheats_.teleport_to_slot(slot));
     }
 
-    section("MANUAL COORDINATES");
-    ImGui::BeginDisabled(!cheats_.position_supported());
-    ImGui::SetNextItemWidth(110);
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    if (cheats_.teleport_saved[slot]) {
+        ImGui::Text("Saved slot %d: %.1f, %.1f, %.1f", slot + 1,
+                    cheats_.teleport_pos[slot][0], cheats_.teleport_pos[slot][1],
+                    cheats_.teleport_pos[slot][2]);
+    } else {
+        ImGui::TextDisabled("Slot %d is empty", slot + 1);
+    }
+    if (!supported) {
+        note("Save/teleport needs a verified local-player position offset for this build. "
+             "Slot memory still works for testing the UI.", true);
+    }
+    ImGui::TextDisabled("Manual coordinates");
+    ImGui::BeginDisabled(!supported);
+    ImGui::SetNextItemWidth(150.0f * s);
     ImGui::InputFloat("X", &teleport_manual_[0], 10.0f, 100.0f, "%.1f");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(110);
+    ImGui::SetNextItemWidth(150.0f * s);
     ImGui::InputFloat("Y", &teleport_manual_[1], 10.0f, 100.0f, "%.1f");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(110);
+    ImGui::SetNextItemWidth(150.0f * s);
     ImGui::InputFloat("Z", &teleport_manual_[2], 10.0f, 100.0f, "%.1f");
-    ImGui::SameLine();
-    if (ImGui::Button("Apply coordinates")) {
+    if (ImGui::Button("Apply Coordinates", ImVec2(form_avail(), 0.0f))) {
         bool ok = bridge_.write_position(teleport_manual_);
         notify(ok ? "Teleported to manual coordinates" : "Could not write position", !ok);
     }
     ImGui::EndDisabled();
-    ImGui::TextWrapped("Tip: save a slot on solid ground before testing teleport; writing bad coordinates "
-                       "can drop you out of the map.");
+    note("Tip: save a slot on solid ground before testing teleport; writing bad coordinates "
+         "can drop you out of the map.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -809,21 +966,23 @@ void ModMenu::draw_teleport_tab()
 
 void ModMenu::draw_hotkeys_tab()
 {
-    section("HOTKEY BINDINGS");
-    ImGui::SetNextItemWidth(260);
-    ImGui::InputTextWithHint("##hotkey_filter", "Filter actions...", &hotkey_filter_);
-    ImGui::SameLine();
-    if (ImGui::Button("Reset all to defaults")) {
+    const float s = ui_scale();
+    if (lobby_row("Reset All Hotkeys To Defaults")) {
         hotkeys_.reset_all();
         notify("All hotkeys reset to defaults", false);
     }
+    ImGui::Spacing();
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::SetNextItemWidth(form_avail());
+    ImGui::InputTextWithHint("##hotkey_filter", "Filter actions...", &hotkey_filter_);
     if (hotkeys_.capturing()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel capture (Esc)")) {
+        if (ImGui::Button("Cancel Capture (Esc)", ImVec2(form_avail(), 0.0f))) {
             hotkeys_.cancel_capture();
         }
+        note("Press the new key combination now; Esc cancels.", true);
     }
-    ImGui::Spacing();
 
     /* Detect duplicate bindings so conflicts are visible at a glance. */
     auto conflict_count = [&](int action_index) -> int {
@@ -837,18 +996,20 @@ void ModMenu::draw_hotkeys_tab()
         return count;
     };
 
+    const float table_w = form_avail();
     if (ImGui::BeginTable("##hotkeys_table", 3,
                           ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
-                              ImGuiTableFlags_SizingStretchProp |
-                              ImGuiTableFlags_ScrollY)) {
+                              ImGuiTableFlags_SizingStretchProp,
+                          ImVec2(table_w, 0.0f))) {
         ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Binding", ImGuiTableColumnFlags_WidthFixed, 170.0f);
-        ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, 70.0f);
+        ImGui::TableSetupColumn("Binding", ImGuiTableColumnFlags_WidthFixed, 112.0f * s);
+        ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, 54.0f * s);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < ZM_HOTKEY_DEFAULT_COUNT; ++i) {
             const ZmHotkeyDefault &def = ZM_HOTKEY_DEFAULTS[i];
-            std::string searchable = std::string(def.label) + " " + def.description + " " + def.config_key;
+            std::string searchable = std::string(def.label) + " " + def.description + " " +
+                                     def.config_key;
             if (!contains_ci(searchable, hotkey_filter_)) {
                 continue;
             }
@@ -857,8 +1018,12 @@ void ModMenu::draw_hotkeys_tab()
 
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(def.label);
-            ImGui::TextDisabled("%s", def.description);
+            ImGui::TextWrapped("%s", def.label);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.56f, 0.58f, 0.60f, 1.0f));
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextWrapped("%s", def.description);
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
 
             ImGui::TableSetColumnIndex(1);
             bool capturing_this = hotkeys_.capturing() &&
@@ -867,11 +1032,12 @@ void ModMenu::draw_hotkeys_tab()
             if (capturing_this) {
                 binding = "Press a key...";
             } else if (conflict_count(i) > 1) {
-                binding += "  (!)";
+                binding += " (!)";
             }
-            if (ImGui::Button(binding.c_str(), ImVec2(-1, 0))) {
+            if (ImGui::Button(binding.c_str(), ImVec2(-1.0f, 0.0f))) {
                 hotkeys_.begin_capture(def.id);
-                notify(std::string("Capturing hotkey for ") + def.label + " - press a key combo, Esc cancels", false);
+                notify(std::string("Capturing hotkey for ") + def.label +
+                           " - press a key combo, Esc cancels", false);
             }
             if (ImGui::IsItemHovered()) {
                 if (capturing_this) {
@@ -884,7 +1050,7 @@ void ModMenu::draw_hotkeys_tab()
             }
 
             ImGui::TableSetColumnIndex(2);
-            if (ImGui::SmallButton("Reset")) {
+            if (ImGui::Button("Reset", ImVec2(-1.0f, 0.0f))) {
                 hotkeys_.set_binding(def.id, "");
                 notify(std::string("Reset ") + def.label + " to " + def.default_key, false);
             }
@@ -892,8 +1058,10 @@ void ModMenu::draw_hotkeys_tab()
         }
         ImGui::EndTable();
     }
-    ImGui::TextWrapped("Syntax: single keys (+, 1, F1, Home, letters), modifiers "
-                       "(Ctrl+, Alt+, Shift+) and Mouse3/Mouse4/Mouse5. Bindings save immediately to config.ini.");
+    note("Syntax: single keys (+, 1, F1, Home, letters), modifiers (Ctrl+, Alt+, "
+         "Shift+) and Mouse3/Mouse4/Mouse5. Bindings save immediately to config.ini.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -902,10 +1070,16 @@ void ModMenu::draw_hotkeys_tab()
 
 void ModMenu::draw_settings_tab()
 {
-    section("APPEARANCE");
-    float scale = cfg_.overlay_scale;
-    ImGui::SetNextItemWidth(260);
-    if (ImGui::SliderFloat("Overlay scale", &scale, 0.75f, 1.75f, "%.2fx")) {
+    const float s = ui_scale();
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+
+    ImGui::TextDisabled("APPEARANCE");
+    ImGui::TextUnformatted("Overlay scale");
+    float scale = (float)cfg_.overlay_scale;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##overlay_scale", &scale, 0.75f, 1.75f, "%.2fx")) {
         cfg_.overlay_scale = scale;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -913,13 +1087,15 @@ void ModMenu::draw_settings_tab()
         mod_menu_apply_style(cfg_);
     }
 
-    float opacity_pct = cfg_.overlay_opacity * 100.0f;
-    ImGui::SetNextItemWidth(260);
-    if (ImGui::SliderFloat("Overlay opacity", &opacity_pct, 50.0f, 100.0f, "%.0f%%")) {
+    ImGui::TextUnformatted("Overlay opacity");
+    float opacity_pct = (float)cfg_.overlay_opacity * 100.0f;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##overlay_opacity", &opacity_pct, 50.0f, 100.0f, "%.0f%%")) {
         cfg_.overlay_opacity = opacity_pct / 100.0f;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_overlay(cfg_);
+        mod_menu_apply_style(cfg_);
     }
 
     bool show_fps = cfg_.show_fps;
@@ -928,8 +1104,10 @@ void ModMenu::draw_settings_tab()
         config_save_overlay(cfg_);
     }
 
+    ImGui::TextUnformatted("Accent theme");
     const ThemeDef *current_theme = &theme_for(cfg_.theme);
-    if (ImGui::BeginCombo("Accent theme", current_theme->label)) {
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::BeginCombo("##accent_theme", current_theme->label)) {
         for (const ThemeDef &t : kThemes) {
             bool selected = (cfg_.theme == t.id);
             if (ImGui::Selectable(t.label, selected)) {
@@ -944,23 +1122,26 @@ void ModMenu::draw_settings_tab()
         ImGui::EndCombo();
     }
 
-    section("CONSOLE BRIDGE");
-    ImGui::TextDisabled("Status: %s", console_ready()
-                            ? "enabled (synthetic console input, sv_cheats 1 auto-issued)"
-                            : "disabled (enable Developer console in the launcher and relaunch)");
-    ImGui::SetNextItemWidth(360);
-    ImGui::InputTextWithHint("##console_input", "Quick console command (e.g. notarget)", &cheats_.console_input);
-    ImGui::SameLine();
+    ImGui::Spacing();
+    ImGui::TextDisabled("CONSOLE BRIDGE");
+    note(console_ready()
+             ? "Status: enabled (synthetic console input, sv_cheats 1 auto-issued)."
+             : "Status: disabled (enable Developer console in the launcher and relaunch).",
+         !console_ready());
+    ImGui::SetNextItemWidth(form_avail());
+    ImGui::InputTextWithHint("##console_input", "Quick console command (e.g. notarget)",
+                             &cheats_.console_input);
     ImGui::BeginDisabled(!console_ready() || cheats_.console_input.empty());
-    if (ImGui::Button("Run")) {
+    if (ImGui::Button("Run Console Command", ImVec2(form_avail(), 0.0f))) {
         action(cheats_.console_command(cheats_.console_input));
     }
     ImGui::EndDisabled();
 
-    section("CONFIGURATION");
+    ImGui::Spacing();
+    ImGui::TextDisabled("CONFIGURATION");
     ImGui::TextWrapped("Config: %s", cfg_.path.c_str());
     ImGui::TextWrapped("Overlay log: %s", zm_log::path().c_str());
-    if (ImGui::Button("Reload config.ini")) {
+    if (ImGui::Button("Reload config.ini", ImVec2(form_avail(), 0.0f))) {
         if (config_load(cfg_)) {
             hotkeys_.reload();
             mod_menu_apply_style(cfg_);
@@ -969,22 +1150,22 @@ void ModMenu::draw_settings_tab()
             notify("config.ini not found; defaults kept", true);
         }
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Save overlay settings")) {
+    if (ImGui::Button("Save Overlay Settings", ImVec2(form_avail(), 0.0f))) {
         bool ok = config_save_overlay(cfg_);
         notify(ok ? "Overlay settings saved to config.ini" : "Could not save config.ini", !ok);
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Reset hotkeys")) {
+    if (ImGui::Button("Reset Hotkeys", ImVec2(form_avail(), 0.0f))) {
         hotkeys_.reset_all();
         notify("All hotkeys reset to defaults", false);
     }
 
-    section("SCOPE");
-    ImGui::TextWrapped("Version %s  ·  Solo/offline modded-lobby menu. No network, Steam, or "
-                       "anti-cheat interaction. Gameplay memory cheats only run when a verified "
-                       "pointer path exists for this BlackOps.exe build; otherwise they report "
-                       "unavailable (see docs/offset-research.md).", ZM_VERSION);
+    ImGui::Spacing();
+    ImGui::TextDisabled("SCOPE");
+    note("Solo/offline modded-lobby menu. No network, Steam, or anti-cheat interaction. "
+         "Gameplay memory cheats only run when a verified pointer path exists for this "
+         "BlackOps.exe build; otherwise they report unavailable (see docs/offset-research.md).");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1004,17 +1185,20 @@ void ModMenu::draw_toasts()
         return;
     }
     ImGuiIO &io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 18.0f, io.DisplaySize.y - 18.0f),
+    const float s = ui_scale();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 18.0f * s, io.DisplaySize.y - 18.0f * s),
                             ImGuiCond_Always, ImVec2(1.0f, 1.0f));
     ImGui::SetNextWindowBgAlpha(0.92f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
+    const float rounding = is_classic_lobby(cfg_) ? 0.0f : 10.0f * s;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, rounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * s, 10.0f * s));
+    ImGui::PushFont(overlay::fonts().small);
     if (ImGui::Begin("##zm_toasts", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoFocusOnAppearing)) {
-        ImGui::PushTextWrapPos(380.0f);
+        ImGui::PushTextWrapPos(340.0f * s);
         for (size_t i = 0; i < toasts_.size(); ++i) {
             const Toast &t = toasts_[i];
             if (t.error) {
@@ -1026,5 +1210,6 @@ void ModMenu::draw_toasts()
         ImGui::PopTextWrapPos();
     }
     ImGui::End();
+    ImGui::PopFont();
     ImGui::PopStyleVar(2);
 }

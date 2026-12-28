@@ -8,13 +8,15 @@
 #   make test       build and run C unit tests
 #   make clean      remove build/
 #
-# Requirements: gcc, make, pkg-config, GTK 3 dev headers, mingw-w64-gcc and xxd.
+# Requirements: gcc, make, pkg-config, GTK 3 dev headers, mingw-w64-gcc (gcc,
+# g++, windres) and xxd.
 
 CC        ?= gcc
 WINCC     ?= i686-w64-mingw32-gcc
 WINCXX    ?= i686-w64-mingw32-g++
 PKG_CONFIG?= pkg-config
 XXD       ?= xxd
+WINDRES   ?= i686-w64-mingw32-windres
 
 BUILD     := build
 BIN       := $(BUILD)/bin
@@ -94,6 +96,7 @@ MODMENU_SRCS := \
     src/modmenu/overlay.cpp \
     src/modmenu/mod_menu.cpp
 MODMENU_OBJS := $(patsubst src/modmenu/%.cpp,$(OBJ)/modmenu/%.o,$(MODMENU_SRCS))
+MODMENU_RES_OBJ := $(OBJ)/modmenu/modmenu_res.o
 
 IMGUI_SRCS := \
     third_party/imgui/imgui.cpp \
@@ -177,8 +180,12 @@ $(OBJ)/injector/%.o: src/injector/%.c | dirs
 # 32-bit Windows mod menu DLL
 # --------------------------------------------------------------------------
 
-$(BIN)/zombies_modmenu.dll: $(MODMENU_OBJS) $(IMGUI_OBJS) src/modmenu/zombies_modmenu.def | dirs
-	$(WINCXX) $(WIN_CXXFLAGS) -shared -o $@ $(MODMENU_OBJS) $(IMGUI_OBJS) \
+$(MODMENU_RES_OBJ): src/modmenu/modmenu.rc src/modmenu/font_resources.h \
+                    assets/fonts/AlegreyaSans-Regular.ttf assets/fonts/AlegreyaSans-Bold.ttf | dirs
+	$(WINDRES) -I src/modmenu -I assets/fonts -i $< -o $@
+
+$(BIN)/zombies_modmenu.dll: $(MODMENU_OBJS) $(MODMENU_RES_OBJ) $(IMGUI_OBJS) src/modmenu/zombies_modmenu.def | dirs
+	$(WINCXX) $(WIN_CXXFLAGS) -shared -o $@ $(MODMENU_OBJS) $(MODMENU_RES_OBJ) $(IMGUI_OBJS) \
 	    src/modmenu/zombies_modmenu.def \
 	    -static -ld3d9 -ldxgi -ldwmapi -lxinput -luser32 -lgdi32 -lpsapi -lole32
 

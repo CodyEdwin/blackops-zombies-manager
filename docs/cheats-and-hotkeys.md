@@ -44,84 +44,95 @@ click-to-capture widget so keys never need to be typed by hand.
 
 ## Menu tabs and actions
 
-### Player
+Every submenu uses the same red header bar and centered row list as the main
+lobby; a **Back** row sits at the bottom of every page (Esc or controller B
+also goes back). Rows that need unverified memory offsets are dimmed but still
+clickable so they can explain why the action is unavailable.
 
-- **God mode** — toggles invulnerability (console `god` when available;
-  memory flag fallback).
-- **Noclip** — toggles flying through geometry (console `noclip`).
-- **Infinite sprint / speed** — configurable speed multiplier.
-- **Set points** — numeric field and quick buttons: `+500`, `+1000`, `+5000`,
-  `+10000`, `Set`.
-- **Heal / revive** — refill health and clear downed state.
-- **Unlimited sprint** — toggles stamina drain.
+### Player Modifications
 
-### Weapons
+- **Toggle Godmode** — console `god` (HUD confirms `godmode ON`).
+- **Toggle Noclip** — console `noclip`.
+- **Add 500 / 1000 / 5000 / 10000 Points**, **Set Points To Value** — edits the
+  local player's points once a verified pointer path exists for the build;
+  the **Points value** field below the rows feeds *Set Points To Value*.
+- Status line: build profile, console bridge state and whether player offsets
+  are verified.
 
-- **Weapon list** — every base BO1 Zombies weapon is listed together with its
-  **Pack-a-Punch upgraded variant** as a selectable `(Upgraded)` entry:
-  M1911 / Mustang & Sally, Python, CZ75, CZ75 Dual Wield, Olympia, M14, MP5K,
-  AK-74u, Stakeout, M16, G11, FAMAS, MP40, MPL, PM63, Spectre, SPAS-12, HS10,
-  AUG, Galil, Commando, FN FAL, Dragunov, L96A1, RPK, HK21, M72 LAW,
-  China Lake, Ray Gun, Thundergun, Freeze Gun, Crossbow, Ballistic Knife,
-  Bowie Knife, Monkey Bomb.
-- **Give weapon** — gives the selected entry. **Give Pack-a-Punch** maps a base
-  weapon to its exact upgraded id (`m16_zm` → `m16_gl_upgraded_zm`, etc.).
-- **Starting loadout presets** — quick "Upgraded starter pack" and wonder pack
-  console sequences (give now; true spawn loadout override needs offsets).
-- **Ammo reserve set** — numeric input.
-- **Remove current weapon**.
-- **Mystery box weapon** — hint panel listing good box weapons.
+### Weapons Menu
 
-### Zombies
+- **Weapon list** — every base BO1 Zombies weapon immediately followed by its
+  **Pack-a-Punch upgraded variant** as a separate `(Upgraded)` entry: M1911 /
+  Mustang & Sally, Python, CZ75, CZ75 Dual Wield, Olympia, M14, MP5K, AK-74u,
+  Stakeout, M16, G11, FAMAS, MP40, MPL, PM63, Spectre, SPAS-12, HS10, AUG,
+  Galil, Commando, FN FAL, Dragunov, L96A1, RPK, HK21, M72 LAW, China Lake,
+  Ray Gun, Thundergun, Freeze Gun, Crossbow, Ballistic Knife, Bowie Knife,
+  Monkey Bomb.
+- **Click a weapon row** to give that exact weapon immediately via the console
+  (`give <id>`); it also becomes the weapon used by the F5 hotkey.
+- **Refill Ammo** — console `give ammo`.
+- **Give Upgraded Starter Pack** — queues `give m1911_upgraded_zm` and
+  `give mp5k_upgraded_zm`.
+- **Give Ray Gun + Monkey Bombs** — queues `give ray_gun_zm` and
+  `give zombie_cymbal_monkey`.
+- **Custom weapon id** — free-form script id with **Give Custom** / **Give
+  Custom Upgraded** (base ids map to their exact Pack-a-Punch id, e.g. `m16_zm`
+  → `m16_gl_upgraded_zm`).
+- Weapon ids follow BO1 Zombies asset names (Olympia = `rottweil72_zm`,
+  Stakeout = `ithaca_zm`, Monkey Bomb = `zombie_cymbal_monkey`).
 
-- **Kill all zombies** — `killall` style command or entity health zeroing.
-- **Freeze zombies** — toggle AI/entity freeze (memory flag).
-- **Stop spawning** — toggle spawn control.
-- **Zombie health multiplier** — optional (1x–10x).
-- **Zombie damage multiplier** — optional.
-- **Spawn power-up** — grants Max Ammo, Insta-Kill, Double Points, Nuke,
-  Carpenter, Fire Sale where supported.
-- **Round zombies remaining** — live count if the entity list is available.
+### Zombie Modifications
 
-### Round
+- **Zombies Ignore Me (notarget)** — console `notarget` toggles zombie target
+  acquisition.
+- **Quick Restart (fast_restart)** — console `fast_restart`.
+- **Kill All Zombies**, **Freeze Zombies**, **Stop Spawning Zombies** — need
+  verified entity-list / AI offsets for this build and currently report
+  unavailable.
+- Disabled health/damage multiplier sliders are shown for transparency until
+  those offsets exist; power-up spawning is not exposed by a verified console
+  command or offset yet.
 
-- **Set round** — numeric input plus `-1`, `+1`, `+5`.
-- **Skip round** — advance one round.
-- **Freeze round timer** — toggle.
-- **Round display** — live round value readout if available.
+### Round Modifications
 
-### Perks
+- **Next Round** and **Set Round To Value** — read/write the round counter
+  once a verified pointer path is configured; currently report unavailable.
+- **Round value** input feeds *Set Round To Value*.
 
-- **All perks** — grants Juggernog, Speed Cola, Quick Revive, Double Tap,
-  Stamina-Up, PhD Flopper, Mule Kick (and Stamin-Up variants).
-- **Individual perk toggles** — Juggernog, Speed Cola, Quick Revive, Double Tap
-  Root Beer, Stamin-Up, PhD Flopper, Mule Kick.
-- **Perk slots** — show active perk state (memory).
-- **Quick revive / self-revive** — direct control where supported.
+### Perk Modifications
 
-### Teleport
+- **Grant All Perks** plus one row per perk (Juggernog, Speed Cola, Quick
+  Revive, Double Tap Root Beer, Stamin-Up, PhD Flopper, Mule Kick, Deadshot
+  Daiquiri). Perk ownership lives in engine structures, so these rows report
+  unavailable until verified perk-array offsets are added.
 
-- **Save current position** — stores x/y/z from the player struct.
-- **Teleport to saved** — writes saved coordinates.
-- **Teleport presets** — e.g. spawn/origin preset slot (if coordinates are
-  known) plus custom x/y/z entry and apply.
-- **Save slot count** — up to 3 slots with labels and hotkeys.
+### Teleport Menu
+
+- **Slot 1 / Slot 2 / Slot 3** — pick the active slot (the red bar marks it).
+- **Save Current Position (Slot N)** and **Teleport To Slot N** — slot memory
+  works for testing the UI; reading/writing the real player position stays
+  disabled until a verified position offset is added to `signatures.hpp`.
+- Saved slot coordinates are shown when present; manual **X / Y / Z** fields
+  and **Apply Coordinates** become active once the offset exists.
 
 ### Hotkeys
 
-- List every hotkey action with current binding and default.
-- Click **Capture**, press desired key combination, auto-save to `config.ini`.
-- Revert one binding or reset all to defaults; conflicts highlighted.
-- Note explaining hotkeys only fire when the game window is focused and the
-  menu capture field is not active.
+- **Reset All Hotkeys To Defaults** row.
+- Filter field, then a table of every action with its live binding and a
+  **Reset** button. Clicking a binding captures the next key combination and
+  saves it immediately; conflicts are flagged with `(!)`.
+- Hotkeys only fire while the game window is focused and no text field is
+  capturing input.
 
-### Settings / About
+### Settings
 
-- Overlay opacity, UI scale, accent color preset, show FPS.
-- Enable/disable console-command bridge and memory writes independently.
-- Auto-save config toggle.
-- Log path, config path, DLL version, game build information.
-- Clear "unsafe/online" disclaimer and link to docs.
+- **Overlay scale**, **Overlay opacity**, **Show FPS counter**, **Accent
+  theme** (default **Red Dot (classic lobby)**). Opacity and scale changes
+  apply immediately and persist on release.
+- **Console bridge** status and a **Quick console command** field with **Run
+  Console Command** (e.g. `notarget`, `give ray_gun_upgraded_zm`).
+- Config path, overlay log path, **Reload config.ini**, **Save Overlay
+  Settings**, **Reset Hotkeys** and the solo/offline scope note.
 
 ## Implementation status and honesty
 
@@ -154,6 +165,9 @@ click-to-capture widget so keys never need to be typed by hand.
   `r_blur_allowed=0`, `r_motionblur_enable=0` (fixes full-screen blur when
   aiming down sights under wined3d) and `WINEDLLOVERRIDES` forcing native
   Microsoft XACT/XAudio2/X3DAudio/XAPOFX DLLs from the DirectX redistributable
-  (fixes missing gun/footstep sounds). The menu font is JetBrains Mono Nerd
-  Font when installed (`ttf-jetbrains-mono-nerd`); otherwise falls back to
-  system monospace/UI fonts.
+  (fixes missing gun/footstep sounds). The in-game lobby uses **Alegreya Sans**
+  (Regular + Bold, SIL OFL 1.1) compiled into `zombies_modmenu.dll` as Win32
+  RCDATA resources (`src/modmenu/modmenu.rc`), loaded through
+  `AddFontFromMemoryTTF`; it never depends on host or prefix fonts. The GTK
+  manager uses JetBrains Mono Nerd Font when installed
+  (`ttf-jetbrains-mono-nerd`) and falls back to system UI fonts otherwise.

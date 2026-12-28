@@ -16,10 +16,12 @@
 
 #include "cheats.hpp"
 #include "config.hpp"
+#include "font_resources.h"
 #include "game_bridge.hpp"
 #include "hotkeys.hpp"
 #include "log.hpp"
 #include "mod_menu.hpp"
+#include "overlay_fonts.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -61,6 +63,7 @@ struct AppState {
 };
 
 AppState g_app;
+FontSet g_fonts;
 
 /*
  * EnCoRe-style toggle gesture: aim down sights and press the knife/melee
@@ -289,9 +292,99 @@ std::string wide_to_utf8(const wchar_t *wide)
     return out;
 }
 
+/* Add a TTF already compiled into the DLL as an RCDATA resource. The resource
+ * memory lives for the lifetime of the process, so the atlas must not free it. */
+ImFont *add_embedded_font(ImGuiIO &io, int resource_id, float size, const char *name)
+{
+    /* FindResource(NULL, ...) would search the game EXE, not this DLL, so
+     * resolve the module that contains this function first. */
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(
+                                reinterpret_cast<const void *>(&add_embedded_font)),
+                            &module)) {
+        return nullptr;
+    }
+    HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(resource_id), RT_RCDATA);
+    if (res == nullptr) {
+        return nullptr;
+    }
+    DWORD bytes = SizeofResource(module, res);
+    HGLOBAL handle = LoadResource(module, res);
+    void *data = handle != nullptr ? LockResource(handle) : nullptr;
+    if (data == nullptr || bytes == 0) {
+        return nullptr;
+    }
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = false;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 1;
+    cfg.PixelSnapH = true;
+    snprintf(cfg.Name, sizeof(cfg.Name), "%s", name);
+    return io.Fonts->AddFontFromMemoryTTF(data, (int)bytes, size, &cfg);
+}
+
+/* Try the first existing TTF from a list of Wine/Windows paths. */
+ImFont *add_first_available_font(ImGuiIO &io, const char *const *paths, size_t count,
+                                 float size, const char *name)
+{
+    for (size_t i = 0; i < count; ++i) {
+        if (GetFileAttributesA(paths[i]) == INVALID_FILE_ATTRIBUTES) {
+            continue;
+        }
+        ImFontConfig cfg;
+        cfg.OversampleH = 2;
+        cfg.OversampleV = 1;
+        cfg.PixelSnapH = true;
+        snprintf(cfg.Name, sizeof(cfg.Name), "%s", name);
+        if (io.Fonts->AddFontFromFileTTF(paths[i], size, &cfg) != nullptr) {
+            ZM_LOG_INFO("Loaded font: %s", paths[i]);
+            return io.Fonts->Fonts.back();
+        }
+    }
+    return nullptr;
+}
+
 void load_fonts()
 {
     ImGuiIO &io = ImGui::GetIO();
+    g_fonts = FontSet();
+
+    /* Base sizes are tuned for a 900p display (the reference capture is
+     * 640x360, i.e. exactly 1/2.5 of 1600x900). Scale the pixel sizes with the
+     * desktop height so the proportions hold on 1080p/1440p/4K screens;
+     * cfg.overlay_scale is applied on top via FontGlobalScale in the style. */
+    float screen_h = (float)GetSystemMetrics(SM_CYSCREEN);
+    if (screen_h < 360.0f) {
+        screen_h = 900.0f;
+    }
+    float res_scale = screen_h / 900.0f;
+    if (res_scale < 0.5f) {
+        res_scale = 0.5f;
+    }
+    if (res_scale > 4.0f) {
+        res_scale = 4.0f;
+    }
+
+    const bool classic = (g_app.cfg.theme == "reddot");
+
+    /* 0. Classic lobby theme: bundled Alegreya Sans (embedded RCDATA) matches
+     *    the EnCoReV8 reference typography. Sizes verified against the video:
+     *    title 28px bold, list rows 24px regular, form controls 17px regular. */
+    if (classic) {
+        g_fonts.title = add_embedded_font(io, IDR_FONT_UI_BOLD, 28.0f * res_scale,
+                                          "zm_title");
+        g_fonts.ui = add_embedded_font(io, IDR_FONT_UI_REGULAR, 24.0f * res_scale,
+                                       "zm_ui");
+        g_fonts.small = add_embedded_font(io, IDR_FONT_UI_REGULAR, 17.0f * res_scale,
+                                          "zm_small");
+        if (g_fonts.title != nullptr && g_fonts.ui != nullptr && g_fonts.small != nullptr) {
+            ZM_LOG_INFO("Loaded embedded lobby fonts: Alegreya Sans 28/24/17 @%.2fx (screen %.0fpx)",
+                        res_scale, screen_h);
+            return;
+        }
+    }
 
     /* 1. Explicit font override from the environment (manager may set this). */
     wchar_t env_font[2048];
@@ -299,14 +392,38 @@ void load_fonts()
                                             (DWORD)(sizeof(env_font) / sizeof(env_font[0])));
     if (env_len > 0 && env_len < sizeof(env_font) / sizeof(env_font[0])) {
         std::string path = wide_to_utf8(env_font);
-        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
-            io.Fonts->AddFontFromFileTTF(path.c_str(), 16.0f) != nullptr) {
-            ZM_LOG_INFO("Loaded configured font: %s", path.c_str());
+        const char *env_paths[] = { path.c_str() };
+        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            ImFont *font = add_first_available_font(io, env_paths, 1, 16.0f, "zm_env");
+            if (font != nullptr) {
+                g_fonts.title = font;
+                g_fonts.ui = font;
+                g_fonts.small = font;
+                return;
+            }
+        }
+    }
+
+    /* 2. Classic fallback when the embedded resources are unavailable: Wine's
+     *    bundled Tahoma (regular + bold) keeps the humanist sans look. */
+    if (classic) {
+        const char *tahoma_bold[] = {
+            "Z:\\usr\\share\\wine\\fonts\\tahomabd.ttf",
+            "C:\\windows\\Fonts\\tahomabd.ttf"
+        };
+        const char *tahoma_reg[] = {
+            "Z:\\usr\\share\\wine\\fonts\\tahoma.ttf",
+            "C:\\windows\\Fonts\\tahoma.ttf"
+        };
+        g_fonts.title = add_first_available_font(io, tahoma_bold, 2, 26.0f * res_scale, "zm_title");
+        g_fonts.ui = add_first_available_font(io, tahoma_reg, 2, 22.0f * res_scale, "zm_ui");
+        g_fonts.small = add_first_available_font(io, tahoma_reg, 2, 16.0f * res_scale, "zm_small");
+        if (g_fonts.title != nullptr && g_fonts.ui != nullptr && g_fonts.small != nullptr) {
             return;
         }
     }
 
-    /* 2. Prefer JetBrains Mono Nerd Font from the Linux host (Wine Z: drive)
+    /* 3. Prefer JetBrains Mono Nerd Font from the Linux host (Wine Z: drive)
      *    or from the prefix's Windows font folder. */
     const char *jetbrains_paths[] = {
         "Z:\\usr\\share\\fonts\\TTF\\JetBrainsMonoNerdFont-Regular.ttf",
@@ -314,49 +431,62 @@ void load_fonts()
         "C:\\windows\\Fonts\\JetBrainsMonoNerdFont-Regular.ttf",
         "C:\\windows\\Fonts\\JetBrainsMonoNerdFontMono-Regular.ttf"
     };
-    for (const char *path : jetbrains_paths) {
-        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
-            if (io.Fonts->AddFontFromFileTTF(path, 16.0f) != nullptr) {
-                ZM_LOG_INFO("Loaded font: %s", path);
-                return;
-            }
-        }
+    const char *jetbrains_bold_paths[] = {
+        "Z:\\usr\\share\\fonts\\TTF\\JetBrainsMonoNerdFont-Bold.ttf",
+        "Z:\\usr\\share\\fonts\\truetype\\JetBrainsMonoNerdFont-Bold.ttf",
+        "C:\\windows\\Fonts\\JetBrainsMonoNerdFont-Bold.ttf"
+    };
+    ImFont *ui = add_first_available_font(io, jetbrains_paths, 4, 16.0f, "zm_ui");
+    if (ui != nullptr) {
+        g_fonts.ui = ui;
+        g_fonts.small = ui;
+        ImFont *bold = add_first_available_font(io, jetbrains_bold_paths, 3, 17.0f, "zm_title");
+        g_fonts.title = bold != nullptr ? bold : ui;
+        return;
     }
 
-    /* 3. Common Linux fallbacks by path. */
+    /* 4. Common Linux fallbacks by path. */
     const char *linux_fonts[] = {
         "Z:\\usr\\share\\fonts\\TTF\\DejaVuSans.ttf",
         "Z:\\usr\\share\\fonts\\truetype\\dejavu\\DejaVuSans.ttf",
         "Z:\\usr\\share\\fonts\\truetype\\liberation\\LiberationSans-Regular.ttf",
-        "Z:\\usr\\share\\fonts\\noto\\NotoSans-Regular.ttf"
+        "Z:\\usr\\share\\fonts\\noto\\NotoSans-Regular.ttf",
+        "Z:\\usr\\share\\fonts\\Adwaita\\AdwaitaSans-Regular.ttf"
     };
-    for (const char *path : linux_fonts) {
-        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
-            if (io.Fonts->AddFontFromFileTTF(path, 16.0f) != nullptr) {
-                ZM_LOG_INFO("Loaded font: %s", path);
-                return;
-            }
-        }
+    ui = add_first_available_font(io, linux_fonts, 5, 16.0f, "zm_ui");
+    if (ui != nullptr) {
+        g_fonts.ui = ui;
+        g_fonts.small = ui;
+        g_fonts.title = ui;
+        return;
     }
 
-    /* 4. Windows fonts in the prefix. */
+    /* 5. Windows fonts in the prefix. */
     wchar_t windir[MAX_PATH];
     if (GetWindowsDirectoryW(windir, MAX_PATH) > 0) {
         const wchar_t *names[] = { L"Fonts\\segoeui.ttf", L"Fonts\\tahoma.ttf",
                                    L"Fonts\\arial.ttf", L"Fonts\\verdana.ttf" };
         for (const wchar_t *name : names) {
             std::wstring full = std::wstring(windir) + L"\\" + name;
-            if (GetFileAttributesW(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                std::string narrow = wide_to_utf8(full.c_str());
-                if (io.Fonts->AddFontFromFileTTF(narrow.c_str(), 16.0f) != nullptr) {
-                    ZM_LOG_INFO("Loaded font: %s", narrow.c_str());
-                    return;
-                }
+            if (GetFileAttributesW(full.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                continue;
+            }
+            std::string narrow = wide_to_utf8(full.c_str());
+            const char *narrow_paths[] = { narrow.c_str() };
+            ImFont *font = add_first_available_font(io, narrow_paths, 1, 16.0f, "zm_ui");
+            if (font != nullptr) {
+                g_fonts.title = font;
+                g_fonts.ui = font;
+                g_fonts.small = font;
+                return;
             }
         }
     }
 
-    io.Fonts->AddFontDefault();
+    ImFont *def = io.Fonts->AddFontDefault();
+    g_fonts.title = def;
+    g_fonts.ui = def;
+    g_fonts.small = def;
     ZM_LOG_INFO("Using ImGui default font");
 }
 
@@ -535,6 +665,11 @@ void on_hotkey(ZmActionId id)
 }
 
 } /* namespace */
+
+const FontSet &fonts()
+{
+    return g_fonts;
+}
 
 void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
                 HWND override_window, const RGNDATA *dirty)

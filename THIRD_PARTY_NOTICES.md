@@ -41,8 +41,22 @@ SOFTWARE.
 - MinGW-w64 runtime (GPL with GCC exception / public domain components) —
   statically linked into the Windows helper/DLL as required by the toolchain.
 - JetBrains Mono Nerd Font (SIL Open Font License 1.1) — optional system
-  dependency installed via `ttf-jetbrains-mono-nerd`; loaded at runtime from
+  dependency installed via `ttf-jetbrains-mono-nerd`; loaded at runtime by the
+  GTK manager and by non-classic overlay themes from
   `Z:\usr\share\fonts\TTF\JetBrainsMonoNerdFont-Regular.ttf` when present. Not
   vendored in this repository.
+- Alegreya Sans (SIL Open Font License 1.1, Copyright 2013 The Alegreya Sans
+  Project Authors, https://github.com/huertatipografica/Alegreya-Sans) — the
+  Regular and Bold TTFs are vendored under `assets/fonts/` and embedded into
+  `zombies_modmenu.dll` as RCDATA resources for the in-game lobby typography.
+  The full license text is in `assets/fonts/OFL.txt`.
+
+```
+Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+```
 - GStreamer plugins (`gst-libav`, `gst-plugins-ugly`, `gst-plugins-bad`) —
   optional runtime packages used by Wine for WMA/cutscene audio decoding.

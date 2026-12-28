@@ -1,0 +1,12 @@
+/*
+ * modmenu.rc - Win32 resources embedded in zombies_modmenu.dll.
+ *
+ * Alegreya Sans (SIL Open Font License 1.1, see assets/fonts/OFL.txt) is
+ * compiled into the DLL so the in-game lobby keeps the classic BO1 mod-menu
+ * typography regardless of which fonts exist on the Linux host/Wine prefix.
+ * Paths are resolved with the -I assets/fonts flag passed by the Makefile.
+ */
+#include "font_resources.h"
+
+IDR_FONT_UI_REGULAR RCDATA "AlegreyaSans-Regular.ttf"
+IDR_FONT_UI_BOLD    RCDATA "AlegreyaSans-Bold.ttf"

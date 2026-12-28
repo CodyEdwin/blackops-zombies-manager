@@ -79,8 +79,10 @@ native Linux binary and the Windows-specific code stays in one small C module.
 | `memory.[ch]pp` | Module base lookup, safe read/write, page protection changes, byte-pattern scanner, PE section helpers. |
 | `game_bridge.[ch]pp` | Console submission via pattern-resolved `Cbuf_AddText`; verified-profile memory reads/writes; feature availability. |
 | `cheats.[ch]pp` | Modular registry of actions grouped by category; each entry has id, label, description, default hotkey, type and handler. |
-| `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling and cursor management. |
-| `mod_menu.[ch]pp` | UI layout for every tab, widgets for toggles/scalars/combos, hotkey search/filter, notifications/toasts. |
+| `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling, cursor management and font loading (embedded RCDATA fonts for the classic lobby). |
+| `overlay_fonts.hpp` | Accessors for the loaded title/UI/small fonts shared between `overlay.cpp` and the menu. |
+| `mod_menu.[ch]pp` | Reference-matched lobby layout (header bar, centered rows, submenus) and compact form controls for every category, hotkey search/filter, notifications/toasts. |
+| `modmenu.rc` | Win32 resource script embedding `assets/fonts/AlegreyaSans-{Regular,Bold}.ttf` into the DLL. |
 | `hooks.[ch]pp` | IAT `Direct3DCreate9` hook, `IDirect3D9::CreateDevice` wrapper, device/swap-chain Present/Reset vtable patches. |
 
 #### D3D9 hook strategy
@@ -109,10 +111,34 @@ native Linux binary and the Windows-specific code stays in one small C module.
    **ADS + knife gesture** (controller LT + R3; keyboard/mouse right mouse + V)
    or the configured `toggle_menu` key. Opening pauses solo gameplay via the
    engine `pause` command; closing sends `pause` again to resume.
-8. The in-game lobby mimics the classic EnCoReV8 / BO1 modded-lobby style:
-   right-side translucent grey panel, red header bar, centered menu list with a
-   red selection bar, category submenus and controller hints. Default theme is
-   `reddot`.
+8. The in-game lobby matches the classic EnCoReV8 / BO1 modded-lobby
+   reference: a flat `#AD0405` red header bar (95px at 900p) with centered
+   white bold title, a translucent near-black panel 397px wide anchored 230px
+   from the right edge and running from 65px below the top to the bottom of
+   the screen, centered 37px rows in dim grey text, and a red selection bar
+   (`#AD0405` at 62% alpha) with white text for the hovered/focused/selected
+   row. Submenus reuse the same header/row language for actions, with compact
+   controls for numeric fields, combos, sliders and the hotkey table. Default
+   theme is `reddot`; the other themes keep the same layout with their accent
+   colour.
+9. **Embedded typography:** `assets/fonts/AlegreyaSans-Regular.ttf` and
+   `-Bold.ttf` (SIL OFL 1.1) are compiled into the DLL as RCDATA resources
+   (`modmenu.rc`, built with `windres`). `overlay.cpp` looks them up with
+   `GetModuleHandleEx(FROM_ADDRESS)` (so the lookup targets the DLL, not the
+   game EXE), loads them with `AddFontFromMemoryTTF` at 24/28/17px base sizes
+   for a 900p display (scaled by desktop height) and uses the bold face for
+   header titles. `overlay_fonts.hpp` exposes the resulting `FontSet` so
+   `mod_menu.cpp` can switch fonts with `PushFont`. If the resources are ever
+   missing the loader falls back to Wine Tahoma and then JetBrains Mono Nerd
+   Font/system fonts.
+10. **One level per key press / fresh input:** Escape inside a submenu only
+    returns to the main list (it is consumed by `draw_submenu`), Escape on the
+    main list closes the lobby; `on_menu_opened()` resets to the main list and
+    calls `ImGuiIO::ClearInputKeys()` because ImGui does not run frames while
+    the lobby is closed and keys released in that gap would otherwise look
+    held on the first frame after reopening. Hover selection is ignored for
+    the first 250ms after opening and until the pointer actually moves, so the
+    centred Wine cursor cannot steal the selection on open.
 
 #### Cheat/action model
 
