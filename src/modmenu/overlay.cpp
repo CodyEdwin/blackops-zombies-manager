@@ -416,7 +416,11 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
     }
 
     g_app.imgui_ready = true;
-    ZM_LOG_INFO("Overlay ready: ImGui %s; press Insert to open the mod menu", IMGUI_VERSION);
+    const char *toggle_key = g_app.hotkeys.binding(ZM_ACTION_TOGGLE_MENU).empty()
+                                 ? "+"
+                                 : g_app.hotkeys.binding(ZM_ACTION_TOGGLE_MENU).c_str();
+    ZM_LOG_INFO("Overlay ready: ImGui %s; press '%s' to open the mod menu",
+                IMGUI_VERSION, toggle_key);
     return true;
 }
 

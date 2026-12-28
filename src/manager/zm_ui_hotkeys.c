@@ -123,16 +123,19 @@ GtkWidget *zm_ui_page_hotkeys_new(ZmUi *ui)
 
     GtkWidget *help = zm_ui_box_new(GTK_ORIENTATION_VERTICAL, 4, "panel");
     gtk_box_pack_start(GTK_BOX(help), zm_ui_label_new("CHANGING A HOTKEY", "section-title"), FALSE, FALSE, 0);
-    GtkWidget *steps = zm_ui_label_new(
-        "1.  Press Insert in-game to open the mod menu.\n"
+    char *steps_text = g_strdup_printf(
+        "1.  Press %s in-game to open the mod menu.\n"
         "2.  Open the Hotkeys tab and click Capture next to an action.\n"
         "3.  Press the new key combination (e.g. Ctrl+F1 or Mouse4).\n"
         "4.  The binding is saved immediately to config.ini; use Reload config.ini above to refresh this page.",
-        "muted");
+        zm_config_get_hotkey(ui->config, ZM_ACTION_TOGGLE_MENU));
+    GtkWidget *steps = zm_ui_label_new(steps_text, "muted");
+    g_free(steps_text);
     gtk_label_set_line_wrap(GTK_LABEL(steps), TRUE);
     gtk_box_pack_start(GTK_BOX(help), steps, FALSE, FALSE, 0);
     GtkWidget *syntax = zm_ui_label_new(
-        "Syntax: single keys (Insert, F1, Home, letters, digits), modifiers (Ctrl+, Alt+, Shift+) and Mouse4 / Mouse5.",
+        "Syntax: single keys (+, 1, F1, Home, letters), modifiers (Ctrl+, Alt+, Shift+) and Mouse4 / Mouse5. "
+        "The plus toggle also works on the numpad + key.",
         "tiny");
     gtk_label_set_line_wrap(GTK_LABEL(syntax), TRUE);
     gtk_box_pack_start(GTK_BOX(help), syntax, FALSE, FALSE, 0);

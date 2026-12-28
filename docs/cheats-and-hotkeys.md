@@ -8,7 +8,7 @@ the manager's Hotkeys page shows the current bindings from `config.ini`.
 
 | Action | Config key | Default | Type |
 |--------|------------|---------|------|
-| Toggle mod menu | `toggle_menu` | `Insert` | Overlay UI |
+| Toggle mod menu | `toggle_menu` | `+` | Overlay UI |
 | God mode | `god_mode` | `F1` | Toggle / console |
 | Noclip | `noclip` | `F2` | Toggle / console |
 | Add 1000 points | `add_points` | `F3` | Memory / console |
@@ -22,10 +22,11 @@ the manager's Hotkeys page shows the current bindings from `config.ini`.
 | Freeze zombies | `freeze_zombies` | `F11` | Memory |
 | Restart map (quick) | `quick_restart` | `F12` | Console |
 
-Hotkey syntax: single keys (`Insert`, `F1`, `Home`, `Delete`, `PageUp`, letters
-and digits), modifiers (`Ctrl+F1`, `Alt+Q`, `Shift+Delete`), and mouse buttons
-`Mouse4` / `Mouse5`. The Hotkeys tab provides a click-to-capture widget so keys
-never need to be typed by hand.
+Hotkey syntax: single keys (`+`, `F1`, `Home`, `Delete`, `PageUp`, letters
+and digits), modifiers (`Ctrl+F1`, `Alt+Q`, `Shift+Delete`), and mouse
+buttons `Mouse4` / `Mouse5`. The plus toggle accepts both the main-row `+`
+key (Shift+`=`) and the numpad `+` key. The Hotkeys tab provides a
+click-to-capture widget so keys never need to be typed by hand.
 
 ## Menu tabs and actions
 

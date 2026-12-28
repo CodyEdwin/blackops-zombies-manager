@@ -221,8 +221,10 @@ bool ModMenu::draw_header()
         ImGui::SameLine();
         ImGui::TextDisabled("|  %.0f FPS", ImGui::GetIO().Framerate);
     }
+    const std::string &toggle_binding = hotkeys_.binding(ZM_ACTION_TOGGLE_MENU);
+    std::string close_label = "Close [" + (toggle_binding.empty() ? std::string("+") : toggle_binding) + "]";
     ImGui::SameLine(ImGui::GetWindowWidth() - 140.0f * cfg_.overlay_scale);
-    bool close_clicked = ImGui::SmallButton("Close [Insert]");
+    bool close_clicked = ImGui::SmallButton(close_label.c_str());
     ImGui::Separator();
     if (console_ready()) {
         ImGui::TextColored(ImVec4(0.62f, 1.0f, 0.45f, 1.0f), "CONSOLE READY");
@@ -708,7 +710,7 @@ void ModMenu::draw_hotkeys_tab()
         }
         ImGui::EndTable();
     }
-    ImGui::TextWrapped("Syntax: single keys (Insert, F1, Home, letters, digits), modifiers "
+    ImGui::TextWrapped("Syntax: single keys (+, 1, F1, Home, letters), modifiers "
                        "(Ctrl+, Alt+, Shift+) and Mouse3/Mouse4/Mouse5. Bindings save immediately to config.ini.");
 }
 

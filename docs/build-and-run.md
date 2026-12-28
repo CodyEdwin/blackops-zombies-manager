@@ -60,7 +60,8 @@ any stale safe-mode marker, applies Wine graphics/audio compatibility fixes
 and starts the injector in the background. For a direct map launch the overlay
 dismisses the intro screen and submits `map <id>` through the engine command
 buffer once the frontend is up; the selected map then loads automatically.
-Once the game reaches its render loop, press **Insert** to open the mod menu.
+Once the game reaches its render loop, press **+** (main-row plus or numpad
+plus) to open the mod menu.
 
 The manager automatically applies these Wine compatibility fixes on launch:
 

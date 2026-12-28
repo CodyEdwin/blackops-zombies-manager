@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.1] - 2026-12-28
+
+### Changed
+
+- Default mod-menu toggle hotkey is now `+` instead of `Insert`. The binding
+  matches both the main-row `+` key (Shift+`=`) and the numpad `+` key.
+- Hotkey parser now accepts `+`/`Plus` and numpad-plus names; in-game Close
+  button and manager hints show the live configured toggle binding instead of
+  a hard-coded key name.
+- Updated default configuration and documentation references for the new
+  toggle key.
+
+[0.1.1]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.1
+
 ## [0.1.0] - 2026-12-27
 
 ### Added

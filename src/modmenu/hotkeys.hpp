@@ -1,8 +1,8 @@
 /*
  * hotkeys.hpp - Hotkey parsing, capture and polling for the overlay.
  *
- * Bindings are stored as canonical strings such as "F1", "Ctrl+Shift+G",
- * "Insert", "Mouse4". The manager displays the same names from config.ini.
+ * Bindings are stored as strings such as "F1", "Ctrl+Shift+G", "+" (the plus
+ * key) and "Mouse4". The manager displays the same names from config.ini.
  */
 #ifndef ZM_HOTKEYS_HPP
 #define ZM_HOTKEYS_HPP
@@ -29,7 +29,7 @@ bool hotkey_parse(const std::string &text, Hotkey &out);
 /* Format a key + modifier combination into the canonical binding string. */
 std::string hotkey_format(int vk, bool ctrl, bool alt, bool shift);
 
-/* Name of a single virtual key (e.g. "F1", "Insert", "Mouse4"). */
+/* Name of a single virtual key (e.g. "F1", "+", "Mouse4"). */
 std::string hotkey_key_name(int vk);
 
 /* Human description for tooltips, e.g. "Control + F1". */

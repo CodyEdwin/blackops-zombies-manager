@@ -40,6 +40,8 @@ const NamedKey kNamedKeys[] = {
     { "MOUSE1", VK_LBUTTON }, { "MOUSE2", VK_RBUTTON }, { "MOUSE3", VK_MBUTTON },
     { "MOUSE4", VK_XBUTTON1 }, { "MOUSE5", VK_XBUTTON2 },
     { "`", VK_OEM_3 }, { "~", VK_OEM_3 }, { "-", VK_OEM_MINUS }, { "=", VK_OEM_PLUS },
+    { "+", VK_OEM_PLUS }, { "PLUS", VK_OEM_PLUS }, { "NUMPADPLUS", VK_ADD },
+    { "NUMPAD+", VK_ADD }, { "ADD", VK_ADD },
     { "[", VK_OEM_4 }, { "]", VK_OEM_6 }, { "\\", VK_OEM_5 }, { ";", VK_OEM_1 },
     { "'", VK_OEM_7 }, { ",", VK_OEM_COMMA }, { ".", VK_OEM_PERIOD }, { "/", VK_OEM_2 },
     { "SPACE", VK_SPACE }
@@ -136,6 +138,9 @@ std::string hotkey_key_name(int vk)
         snprintf(buf, sizeof(buf), "F%d", vk - VK_F1 + 1);
         return buf;
     }
+    if (vk == VK_ADD) {
+        return "NumpadPlus";
+    }
     for (const NamedKey &nk : kNamedKeys) {
         if (nk.vk == vk) {
             /* Prefer canonical names over aliases. */
@@ -187,6 +192,14 @@ bool hotkey_parse(const std::string &text, Hotkey &out)
     std::string trimmed = zm_trim(text);
     if (trimmed.empty()) {
         return false;
+    }
+
+    /* "+" is both the default mod-menu toggle and the literal plus key; handle
+     * it before splitting on '+' so it does not look like an empty modifier. */
+    if (trimmed == "+" || lower_copy(trimmed) == "plus") {
+        out = Hotkey();
+        out.vk = VK_OEM_PLUS;
+        return true;
     }
 
     /* Split on '+', keeping a trailing '+' or a literal "+" as a key token. */
@@ -383,8 +396,21 @@ ZmActionId HotkeyManager::find_matching(int vk, bool ctrl, bool alt, bool shift)
     }
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         const Hotkey &hk = parsed_[i];
-        if (hk.valid() && hk.vk == vk && hk.ctrl == ctrl && hk.alt == alt &&
-            hk.shift == shift) {
+        if (!hk.valid()) {
+            continue;
+        }
+        /* The plus key lives on the '=' key (requires Shift on US layouts) and
+         * also exists on the numpad. A binding of "+" therefore matches both
+         * VK_OEM_PLUS with any Shift state and VK_ADD. */
+        bool vk_ok = hk.vk == vk;
+        bool shift_ok = (hk.shift == shift);
+        if (hk.vk == VK_OEM_PLUS && !hk.shift) {
+            if (vk == VK_OEM_PLUS || vk == VK_ADD) {
+                vk_ok = true;
+                shift_ok = true;
+            }
+        }
+        if (vk_ok && hk.ctrl == ctrl && hk.alt == alt && shift_ok) {
             return (ZmActionId)i;
         }
     }

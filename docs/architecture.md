@@ -198,7 +198,7 @@ enable_console=1
 theme=midnight
 
 [hotkeys]
-toggle_menu=Insert
+toggle_menu=+
 god_mode=F1
 noclip=F2
 add_points=F3

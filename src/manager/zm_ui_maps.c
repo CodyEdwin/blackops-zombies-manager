@@ -325,10 +325,12 @@ GtkWidget *zm_ui_page_maps_new(ZmUi *ui)
     /* Overlay status panel */
     GtkWidget *overlay = zm_ui_box_new(GTK_ORIENTATION_VERTICAL, 6, "panel");
     gtk_box_pack_start(GTK_BOX(overlay), zm_ui_label_new("IN-GAME MOD MENU", "section-title"), FALSE, FALSE, 0);
-    GtkWidget *hint = zm_ui_label_new(
-        "Press Insert once the game is rendering. The menu has tabs for Player, Weapons, "
+    char *hint_text = g_strdup_printf(
+        "Press %s once the game is rendering. The menu has tabs for Player, Weapons, "
         "Zombies, Round, Perks, Teleport, Hotkeys and Settings.",
-        "muted");
+        zm_config_get_hotkey(ui->config, ZM_ACTION_TOGGLE_MENU));
+    GtkWidget *hint = zm_ui_label_new(hint_text, "muted");
+    g_free(hint_text);
     gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(hint), 38);
     gtk_box_pack_start(GTK_BOX(overlay), hint, FALSE, FALSE, 0);

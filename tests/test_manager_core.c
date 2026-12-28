@@ -135,7 +135,7 @@ static void test_config_defaults_and_parse(void)
     g_assert_true(cfg->fullscreen);
     g_assert_true(cfg->enable_console);
     g_assert_cmpstr(cfg->wine_binary, ==, "wine");
-    g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_TOGGLE_MENU), ==, "Insert");
+    g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_TOGGLE_MENU), ==, "+");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_GOD_MODE), ==, "F1");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_QUICK_RESTART), ==, "F12");
 

@@ -17,7 +17,7 @@ extern "C" {
 
 /* Human-readable version shown by the manager (--version / About tab) and
  * written to the overlay log. Keep in sync with CHANGELOG.md. */
-#define ZM_VERSION "0.1.0"
+#define ZM_VERSION "0.1.1"
 
 /* Configuration file format version. Bump when defaults change in a
  * non-backwards-compatible way; parsers remain tolerant of missing keys. */
@@ -78,7 +78,7 @@ typedef struct ZmHotkeyDefault {
  * without needing a shared library or link-time dependency.
  */
 static const ZmHotkeyDefault ZM_HOTKEY_DEFAULTS[] = {
-    { ZM_ACTION_TOGGLE_MENU,    "toggle_menu",       "Insert", "Toggle mod menu",         "Show or hide the in-game overlay" },
+    { ZM_ACTION_TOGGLE_MENU,    "toggle_menu",       "+",      "Toggle mod menu",         "Show or hide the in-game overlay (plus key)" },
     { ZM_ACTION_GOD_MODE,       "god_mode",          "F1",     "God mode",                "Toggle invulnerability in solo Zombies" },
     { ZM_ACTION_NOCLIP,         "noclip",            "F2",     "Noclip",                  "Toggle flying / no collision" },
     { ZM_ACTION_ADD_POINTS,     "add_points",        "F3",     "Add 1000 points",         "Add 1000 points to the local player" },

@@ -29,7 +29,7 @@ anti-cheat.
   - CLI modes (`--list-maps`, `--print-command`, `--no-gui`) for scripting and
     verification.
 - **In-game mod menu**
-  - Toggle with a configurable hotkey (default `Insert`).
+  - Toggle with a configurable hotkey (default `+`).
   - Tabs: Player, Weapons, Zombies, Round, Perks, Teleport, Hotkeys, Settings.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, max ammo, notarget, fast_restart, quick console)

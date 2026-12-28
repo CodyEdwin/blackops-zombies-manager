@@ -233,9 +233,11 @@ static void launch_internal(ZmUi *ui, const char *map_id, gboolean menu)
         if (menu) {
             zm_ui_set_status(ui, "Black Ops main menu is starting.", FALSE);
         } else {
-            zm_ui_set_status(ui,
-                             "Black Ops is starting directly into the map. Press Insert in-game for the mod menu.",
-                             FALSE);
+            char *launch_msg = g_strdup_printf(
+                "Black Ops is starting directly into the map. Press %s in-game for the mod menu.",
+                zm_config_get_hotkey(ui->config, ZM_ACTION_TOGGLE_MENU));
+            zm_ui_set_status(ui, launch_msg, FALSE);
+            g_free(launch_msg);
         }
         zm_log_manager("Launched %s (inject=%s)", menu ? "main menu" : map_id,
                        opt.inject_overlay ? "yes" : "no");
@@ -444,10 +446,12 @@ static GtkWidget *build_sidebar(ZmUi *ui)
 
     GtkWidget *tip = zm_ui_box_new(GTK_ORIENTATION_VERTICAL, 4, "panel-quiet");
     GtkWidget *tip_title = zm_ui_label_new("IN-GAME MENU", "section-title");
-    GtkWidget *tip_body = zm_ui_label_new(
-        "Press Insert while the game window is focused to open the mod menu. "
+    char *tip_text = g_strdup_printf(
+        "Press %s while the game window is focused to open the mod menu. "
         "Hotkeys and overlay scale live in Settings and the in-game tabs.",
-        "tiny");
+        zm_config_get_hotkey(ui->config, ZM_ACTION_TOGGLE_MENU));
+    GtkWidget *tip_body = zm_ui_label_new(tip_text, "tiny");
+    g_free(tip_text);
     gtk_label_set_line_wrap(GTK_LABEL(tip_body), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(tip_body), 24);
     gtk_box_pack_start(GTK_BOX(tip), tip_title, FALSE, FALSE, 0);
