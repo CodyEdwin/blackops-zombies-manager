@@ -44,6 +44,10 @@ typedef struct ZmConfig {
     gboolean esp_snaplines;
     double   esp_max_distance;    /* 100 .. 4000 world units */
 
+    /* [weapons] unlimited ammo hook + magazine size override. */
+    gboolean unlimited_ammo;
+    int      magazine_size;       /* 20 .. 999 rounds */
+
     /* [hotkeys], one string per ZmActionId. Never NULL. */
     char    *hotkeys[ZM_ACTION_COUNT];
 } ZmConfig;

@@ -40,6 +40,11 @@ struct ZMConfig {
     bool        esp_snaplines = false;
     double      esp_max_distance = 1500.0;
 
+    /* [weapons] unlimited ammo hook + magazine size override (Collection
+     * Edition ammo clamp hook). */
+    bool        unlimited_ammo = false;
+    int         magazine_size = 420; /* rounds written after each shot; 20..999 */
+
     void set_defaults();
 };
 
@@ -54,6 +59,8 @@ bool config_save_hotkeys(const ZMConfig &cfg);
 bool config_save_overlay(const ZMConfig &cfg);
 /* Persist [aimbot] and [esp] settings (surgical update, other keys kept). */
 bool config_save_vision(const ZMConfig &cfg);
+/* Persist [weapons] (unlimited ammo / magazine size). */
+bool config_save_weapons(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

@@ -716,6 +716,13 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     g_app.world.update();
     g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu);
 
+    /* Keep the ammo override in sync with the Weapons menu / config, and pin
+     * frozen zombies every frame while Freeze Zombies is enabled. */
+    g_app.bridge.set_ammo_override(g_app.cfg.unlimited_ammo, g_app.cfg.magazine_size);
+    if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
+        g_app.bridge.apply_zombie_freeze();
+    }
+
     static bool logged_first_frame = false;
     if (g_app.show_menu) {
         if (!g_app.menu_pause_sent) {

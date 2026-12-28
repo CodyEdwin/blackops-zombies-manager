@@ -131,37 +131,63 @@ Smoothing is normalised to 60 Hz (`1 - (1-alpha)^(dt*60)`). The override is
 disabled whenever the lobby is open or the aim key (ADS: LT / right mouse)
 is not held in ADS-only mode.
 
+## Verified memory cheats (Collection Edition, v0.1.5)
+
+All of these live in `src/modmenu/memory_cheats.cpp` and are resolved at
+runtime by unique byte-pattern scans; if a pattern is missing the feature
+reports `Unavailable` instead of writing to a guess.
+
+| Target | Pattern → resolved address | Notes / evidence |
+|--------|---------------------------|------------------|
+| Points pointer variable | `A3 ? ? ? ? E8 ? ? ? ? 6A 00 A3` → imm at `+1` = `0x028C4FE0` | Double dereference: `ptr = [0x028C4FE0]`, points `int32` at `ptr + 0xA0`. Verified live: read 5230 during play; writing 9999 updated the HUD to 10039 after a 40-point pickup. |
+| Local player origin | `53 68 ? ? ? ? 89 15 ? ? ? ? E8 ? ? ? ?` → imm at `+2` = `0x01C08B40`, vector at `+0x24` (`0x01C08B64`) | `float x,y,z`; verified live by writing coordinates and watching the player move. |
+| Ammo clamp / decrement | `23 D1 89 50 04 C3 8B` at `0x00697A0E` | 5-byte `E9 rel32` hook to a near trampoline. Original code `and edx, ecx; mov [eax+4], edx; ret` computes the remaining clip count. While `g_zm_ammo.active` the trampoline instead stores `g_zm_ammo.value` into `[eax+4]` and returns, so every shot leaves the clip at Magazine Size (default 420). Turning Unlimited Ammo off falls straight back to the original instruction path. |
+| Zombie controls (shared with World/ESP) | entities `0x01A796F8`, count `0x01C0314C` | ET_ACTOR (`+0xBE` = 16) with health at `+0x184`, max health at `+0x188`. Kill All writes health 0 (verified live: alive zombie set emptied and the round advanced). Weaken writes 1 to health/max health. Freeze captures feet `+0x18` for up to 64 zombies and pins `+0x18` and interpolated copy `+0x11C` every frame. |
+
+Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
+`g_entities` `0x01A796F8`, entity count `0x01C0314C`, cgame pointer variable
+`0x02FF5354` (refdef at `+0x8C100`), camera view struct at cgame `+0x8A364`
+(pitch/yaw at `+0x180`/`+0x184`), camera setup hook at `0x0079413C`.
+
+Aimbot target heights measured from live ADS lock captures: the ESP box
+(`feet.z` → `head.z` at `+0x110`) includes padding above the model, and the
+visible face centre sits at **68%** of the box height (**46%** for torso).
+`world.cpp::zombie_aim_point()` uses those fractions so aiming tracks the
+actual head rather than the top edge of the box.
+
 ## Memory research methodology (remaining targets)
 
-No player points, round, perk, position or weapon-loadout offsets are
-verified yet. The overlay's memory API and `signatures.hpp` are ready for them:
+The round counter, perk ownership, power-up spawner and zombie multipliers are
+not verified yet and remain disabled in the UI (never guessed). To add them:
 
 1. Launch Kino der Toten via the manager and attach a scanner to the Wine
    process (or add a temporary scan helper to the overlay).
-2. Find points (starts at 500 solo): scan writable private memory for int32
-   `500`; kill a zombie; refine on the new value; repeat.
-3. Pointer-scan from the resulting heap address to a static module address
-   (+ offsets); restart and validate the path twice.
-4. Fill `signatures::Profile` in `src/modmenu/signatures.hpp` (player path,
-   points/round/position offsets, zombie manager) and set `verified = true`.
-   The Player/Round/Teleport tabs automatically enable their memory controls
-   and readouts when paths become valid.
-5. For perks/entity controls, locate the perk bitfield / entity manager and
-   extend `Profile` before enabling the corresponding actions.
-6. Update this document with each verified offset, pattern and validation
-   evidence.
+2. For a round counter: snapshot all writable memory while the HUD shows
+   round 1, advance a round legitimately, filter for candidates that became
+   `2`, advance again, and keep only candidates that became `3`. Validate by
+   writing a value while watching the HUD — a value found in two separate
+   sessions is required before trusting it. (A first pass in v0.1.5 produced
+   candidate addresses, but none was confirmed against the HUD; they were
+   deliberately not shipped.)
+3. For perks: locate the player/perk bitfield through the verified player save
+   data pointer (`[0x028C4FE0] + offsets`) and validate each bit by granting a
+   perk legitimately.
+4. Extend `MemoryCheats` (pattern-resolved) or `signatures::Profile` and
+   update this document with the pattern, address and validation evidence.
 
-## Current status in v0.1.4
+## Current status in v0.1.5
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
-- Console-backed actions: available and working (`god` verified; others use
-  the same verified `Cbuf_AddText` path).
+- Console-backed actions: available and working (`god` verified; `give ammo`
+  refills clip + reserve; `give <weapon>` verified; others use the same
+  verified `Cbuf_AddText` path).
 - **World / ESP / aimbot:** entity list, entity count, refdef and camera view
   angles are verified and working. **ESP** boxes/health/distance/snaplines and
   the **Aimbot** (head/chest selection, FOV cone, ADS gating, smoothing,
   camera override hook) are live-verified in Kino der Toten, including hits
   and kills while locked.
-- Remaining memory-backed actions (points, round, teleport, weapon-loadout
-  override, perk grant, zombie entity controls): reported `Unavailable` until
-  verified offsets are added. No guesses are written to game memory.
+- **Verified memory cheats:** points, teleport/position, unlimited ammo +
+  magazine size, refill ammo, kill/weaken/freeze zombies, weapons via console.
+- **Still unverified (honest `Unavailable`):** round counter, perk grants,
+  power-up spawning, stop-spawning, zombie health/damage multipliers.

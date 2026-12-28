@@ -49,24 +49,35 @@ anti-cheat.
   - Submenus use the same red header bar and centered clickable rows: Player
     Modifications, Weapons Menu, Zombie Modifications, Round Modifications,
     Perk Modifications, Teleport Menu, **Aimbot Modifications**, **ESP /
-    Visuals**, Hotkeys, Settings, plus a Back row. The Weapons list pairs
-    every base weapon with its Pack-a-Punch `(Upgraded)` variant; clicking a
-    row gives it immediately.
+    Visuals**, Hotkeys, Settings, plus a Back row. The Weapons menu opens
+    with **Refill Ammo Now** (`give ammo`, refills clip + reserve) and
+    **Unlimited Ammo** at the top, followed by every base weapon with its
+    Pack-a-Punch `(Upgraded)` variant (clicking a row gives it immediately).
+  - **Magazine Size** setting (20–999): with Unlimited Ammo enabled the
+    engine ammo clamp is hooked (`0x00697A0E`) so each shot leaves the clip
+    at the chosen count; turning it off restores normal ammo.
+  - **Aimbot**: targets the zombie head centre at **68% of the bounding-box
+    height** (face region, 46% for chest) instead of the padded box top,
+    picks the zombie closest to the crosshair inside the FOV cone and
+    smoothly steers the camera through a verified view-angle hook. Default
+    mode only engages while aiming down sights (LT / right mouse); can be
+    switched to Always On, with FOV/max-distance/smoothing sliders.
   - **ESP / Visuals**: red target boxes with health, distance and optional
     snaplines over every live zombie, projected through the live camera. Can
     stay on while playing with the lobby closed.
-  - **Aimbot**: picks the zombie closest to the crosshair inside the FOV cone
-    (configurable FOV, max distance and smoothing; head or chest target) and
-    smoothly steers the camera through a verified view-angle hook. Default
-    mode only engages while aiming down sights (LT / right mouse); can be
-    switched to Always On.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,
     Shangri-La, Moon and the Rezurrection maps are detected and playable.
+  - **Verified memory cheats (Collection Edition)**: Points (read/add/set,
+    HUD live), Teleport (save/teleport 3 slots + manual X/Y/Z), Unlimited
+    Ammo + Magazine Size, Refill Ammo, Kill All Zombies (health -> 0),
+    Weaken Zombies (1 HP), Freeze Zombies (position pinned each frame),
+    alongside console actions (`god`, `noclip`, `notarget`, `fast_restart`,
+    `give`). Features that still lack a verified offset (round counter,
+    perks, power-ups, zombie multipliers) stay honestly marked unavailable.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
-    console) and verified-profile memory actions with honest `Unavailable`
-    status when a build offset is not yet verified.
+    console).
   - Configurable hotkeys with click-to-capture, conflict indicators,
     filtering and immediate INI persistence.
   - Red Dot (classic lobby) is the default overlay theme; the manager GTK UI

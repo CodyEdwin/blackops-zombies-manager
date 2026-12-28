@@ -251,7 +251,9 @@ void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open
         return;
     }
 
-    /* ---- Target selection: smallest angular distance to the crosshair. ---- */
+    /* The target uses the box-height fraction (head 68%, chest 46%) because
+     * the bounding box top sits above the actual zombie head. */
+    /* ---- Target selection: smallest angular distance to crosshair. ---- */
     const float fov_limit = (float)cfg.aimbot_fov;
     const float max_dist = (float)cfg.aimbot_max_distance;
     int best_index = -1;

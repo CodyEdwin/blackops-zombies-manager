@@ -83,6 +83,7 @@ void GameBridge::init(ZMConfig *cfg, HWND hwnd)
     } else {
         ZM_LOG_WARN("Console bridge: Cbuf_AddText signature not found; console actions unavailable");
     }
+    memory_.resolve();
     ZM_LOG_INFO("GameBridge init: hwnd=%p console_enabled=%d profile_verified=%d",
                 (void *)hwnd_, cfg_ != nullptr && cfg_->console_enabled ? 1 : 0,
                 profile_.verified ? 1 : 0);
@@ -158,6 +159,9 @@ uintptr_t GameBridge::resolve_path(const signatures::PointerPath &path) const
 
 bool GameBridge::can_use_points() const
 {
+    if (memory_.points_ready()) {
+        return true;
+    }
     return profile_.verified && profile_.player.valid() && profile_.points_offset != 0;
 }
 
@@ -168,6 +172,9 @@ bool GameBridge::points_available() const
 
 bool GameBridge::read_points(int &out) const
 {
+    if (memory_.points_ready()) {
+        return memory_.read_points(out);
+    }
     if (!can_use_points()) {
         return false;
     }
@@ -185,6 +192,9 @@ bool GameBridge::read_points(int &out) const
 
 bool GameBridge::write_points(int value)
 {
+    if (memory_.points_ready()) {
+        return memory_.write_points(value);
+    }
     if (!can_use_points()) {
         return false;
     }
@@ -247,11 +257,17 @@ bool GameBridge::write_round(int value)
 
 bool GameBridge::position_available() const
 {
+    if (memory_.position_ready()) {
+        return true;
+    }
     return profile_.verified && profile_.player.valid() && profile_.position_offset != 0;
 }
 
 bool GameBridge::read_position(float out[3]) const
 {
+    if (memory_.position_ready()) {
+        return memory_.read_position(out);
+    }
     if (!position_available() || out == nullptr) {
         return false;
     }
@@ -271,6 +287,9 @@ bool GameBridge::read_position(float out[3]) const
 
 bool GameBridge::write_position(const float pos[3])
 {
+    if (memory_.position_ready()) {
+        return memory_.write_position(pos);
+    }
     if (!position_available() || pos == nullptr) {
         return false;
     }

@@ -572,6 +572,10 @@ void ModMenu::draw_submenu(bool &show_menu)
     ImGui::PushID(selected_tab_);
     if (ImGui::BeginChild("##sub_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_NavFlattened)) {
         if (submenu_focus_first_) {
+            /* Always open a submenu scrolled to the top; otherwise a
+             * previously clicked row keeps nav focus and ImGui restores the
+             * old scroll offset on the next visit. */
+            ImGui::SetScrollY(0.0f);
             ImGui::SetWindowFocus();
             submenu_focus_first_ = false;
         }
@@ -735,6 +739,16 @@ void ModMenu::draw_weapons_tab()
     const float s = ui_scale();
     const bool console = console_ready();
 
+    /* Ammo controls sit at the top so they are always reachable without
+     * scrolling past the full weapon list. */
+    if (lobby_row("Refill Ammo Now", console)) {
+        action(cheats_.max_ammo());
+    }
+    if (lobby_row(cfg_.unlimited_ammo ? "Unlimited Ammo (ON)" : "Unlimited Ammo (OFF)")) {
+        cfg_.unlimited_ammo = !cfg_.unlimited_ammo;
+        config_save_weapons(cfg_);
+    }
+
     int weapon_count = 0;
     const WeaponOption *weapon_list = Cheats::weapons(weapon_count);
     if (weapon_list == nullptr) {
@@ -745,9 +759,6 @@ void ModMenu::draw_weapons_tab()
             cheats_.selected_weapon = i;
             action(cheats_.give_weapon(weapon_list[i].id, false));
         }
-    }
-    if (lobby_row("Refill Ammo", console)) {
-        action(cheats_.max_ammo());
     }
     if (lobby_row("Give Upgraded Starter Pack", console)) {
         run_console_sequence("Upgraded starter pack",
@@ -767,6 +778,18 @@ void ModMenu::draw_weapons_tab()
                             weapon_list[cheats_.selected_weapon].label,
                             weapon_list[cheats_.selected_weapon].id);
     }
+    ImGui::TextUnformatted("Magazine Size (Unlimited Ammo clip count)");
+    int mag = cfg_.magazine_size;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderInt("##magazine_size", &mag, 20, 999)) {
+        cfg_.magazine_size = mag;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_weapons(cfg_);
+    }
+    note("Refill Ammo Now runs the console 'give ammo' command. Unlimited Ammo "
+         "hooks the engine ammo clamp so each shot leaves the clip at Magazine "
+         "Size; turning it off restores normal ammo.");
     ImGui::TextDisabled("Custom weapon id");
     ImGui::SetNextItemWidth(form_avail());
     ImGui::InputText("##custom_weapon_id", &cheats_.custom_weapon_id);
@@ -801,34 +824,25 @@ void ModMenu::draw_zombies_tab()
     if (lobby_row("Quick Restart (fast_restart)", console)) {
         action(cheats_.quick_restart());
     }
-    if (lobby_row("Kill All Zombies", true, true)) {
+    if (lobby_row("Kill All Zombies")) {
         action(cheats_.kill_zombies());
     }
-    if (lobby_row(cheats_.freeze_zombies_on ? "Freeze Zombies (ON)" : "Freeze Zombies (OFF)", true, true)) {
-        action(cheats_.toggle_freeze_zombies());
+    if (lobby_row("Weaken Zombies To 1 HP")) {
+        action(cheats_.weaken_zombies());
     }
-    if (lobby_row("Stop Spawning Zombies", true, true)) {
-        (void)cheats_.stop_spawning_on;
-        notify("Stop spawning unavailable: no verified entity/AI offset for this build", true);
+    if (lobby_row(cheats_.freeze_zombies_on ? "Freeze Zombies (ON)" : "Freeze Zombies (OFF)")) {
+        action(cheats_.toggle_freeze_zombies());
     }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
     note("notarget toggles zombie target acquisition via the developer console. "
-         "Kill/freeze/stop-spawning and the health/damage multipliers need verified "
-         "entity-list and AI offsets for this build.", true);
-    ImGui::BeginDisabled();
-    ImGui::TextDisabled("Zombie health multiplier");
-    ImGui::SetNextItemWidth(form_avail());
-    ImGui::SliderFloat("##zombie_health_multiplier", &cheats_.zombie_health_multiplier,
-                       1.0f, 10.0f, "%.1fx");
-    ImGui::TextDisabled("Zombie damage multiplier");
-    ImGui::SetNextItemWidth(form_avail());
-    ImGui::SliderFloat("##zombie_damage_multiplier", &cheats_.zombie_damage_multiplier,
-                       1.0f, 10.0f, "%.1fx");
-    ImGui::EndDisabled();
-    note("Power-up spawning is not exposed by a verified console command or offset yet.");
+         "Kill All sets every alive zombie's health to 0; Weaken Zombies sets "
+         "health to 1 HP; Freeze Zombies pins every alive zombie at its current "
+         "position every frame until switched off.");
+    note("Power-up spawning and zombie health/damage multipliers are not "
+         "implemented yet.", true);
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }

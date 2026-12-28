@@ -15,6 +15,7 @@
 #include <string>
 
 #include "config.hpp"
+#include "memory_cheats.hpp"
 #include "signatures.hpp"
 
 struct ActionResult {
@@ -53,12 +54,25 @@ public:
     bool read_position(float out[3]) const;
     bool write_position(const float pos[3]);
 
+    /* Verified Collection Edition memory actions (see memory_cheats.hpp). */
+    MemoryCheats &memory() { return memory_; }
+    const MemoryCheats &memory() const { return memory_; }
+    void set_ammo_override(bool active, int clip_value)
+    {
+        memory_.set_ammo_override(active, clip_value);
+    }
+    int kill_all_zombies() { return memory_.kill_all_zombies(); }
+    int weaken_zombies() { return memory_.weaken_zombies(); }
+    void set_zombie_freeze(bool freeze) { memory_.set_zombie_freeze(freeze); }
+    int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
+
 private:
     using CbufAddTextFn = void (__cdecl *)(int local_client, const char *text);
 
     ZMConfig *cfg_ = nullptr;
     HWND hwnd_ = nullptr;
     signatures::Profile profile_;
+    MemoryCheats memory_;
     CbufAddTextFn cbuf_addtext_ = nullptr;
     bool sv_cheats_enabled_ = false;
 

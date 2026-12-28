@@ -53,14 +53,21 @@ clickable so they can explain why the action is unavailable.
 
 - **Toggle Godmode** — console `god` (HUD confirms `godmode ON`).
 - **Toggle Noclip** — console `noclip`.
-- **Add 500 / 1000 / 5000 / 10000 Points**, **Set Points To Value** — edits the
-  local player's points once a verified pointer path exists for the build;
-  the **Points value** field below the rows feeds *Set Points To Value*.
+- **Add 500 / 1000 / 5000 / 10000 Points**, **Set Points To Value** — live
+  read/write of the player points field (`player_ptr + 0xA0`, pointer
+  resolved by pattern); the HUD updates immediately (verified: 500 → 10039).
+  The **Points value** field below the rows feeds *Set Points To Value*.
 - Status line: build profile, console bridge state and whether player offsets
   are verified.
 
 ### Weapons Menu
 
+- **Refill Ammo Now** — console `give ammo`; refills the current clip and
+  adds reserve ammo (verified 5/32 → 8/80), so you are never stuck dry.
+- **Unlimited Ammo** — hooks the engine ammo clamp so every shot leaves the
+  clip at the configured Magazine Size (verified HUD showing `420 / 32`).
+- **Magazine Size** slider (20–999, default 420) — the clip count written
+  while Unlimited Ammo is enabled.
 - **Weapon list** — every base BO1 Zombies weapon immediately followed by its
   **Pack-a-Punch upgraded variant** as a separate `(Upgraded)` entry: M1911 /
   Mustang & Sally, Python, CZ75, CZ75 Dual Wield, Olympia, M14, MP5K, AK-74u,
@@ -70,7 +77,8 @@ clickable so they can explain why the action is unavailable.
   Monkey Bomb.
 - **Click a weapon row** to give that exact weapon immediately via the console
   (`give <id>`); it also becomes the weapon used by the F5 hotkey.
-- **Refill Ammo** — console `give ammo`.
+- **Refill Ammo Now** — console `give ammo`.
+- **Unlimited Ammo / Magazine Size** — described above.
 - **Give Upgraded Starter Pack** — queues `give m1911_upgraded_zm` and
   `give mp5k_upgraded_zm`.
 - **Give Ray Gun + Monkey Bombs** — queues `give ray_gun_zm` and
@@ -86,12 +94,14 @@ clickable so they can explain why the action is unavailable.
 - **Zombies Ignore Me (notarget)** — console `notarget` toggles zombie target
   acquisition.
 - **Quick Restart (fast_restart)** — console `fast_restart`.
-- **Kill All Zombies**, **Freeze Zombies**, **Stop Spawning Zombies** — need
-  verified entity-list / AI offsets for this build and currently report
-  unavailable.
-- Disabled health/damage multiplier sliders are shown for transparency until
-  those offsets exist; power-up spawning is not exposed by a verified console
-  command or offset yet.
+- **Kill All Zombies** — sets health to 0 on every alive ET_ACTOR entity in
+  the live entity array.
+- **Weaken Zombies To 1 HP** — sets health and max health to 1 on every alive
+  zombie.
+- **Freeze Zombies** — pins every alive zombie at its captured feet position
+  (origin and interpolated origin copies) every frame until turned off.
+- Power-ups, "stop spawning" and health/damage multiplier sliders are not
+  implemented yet (no verified offsets).
 
 ### Round Modifications
 
@@ -109,11 +119,11 @@ clickable so they can explain why the action is unavailable.
 ### Teleport Menu
 
 - **Slot 1 / Slot 2 / Slot 3** — pick the active slot (the red bar marks it).
-- **Save Current Position (Slot N)** and **Teleport To Slot N** — slot memory
-  works for testing the UI; reading/writing the real player position stays
-  disabled until a verified position offset is added to `signatures.hpp`.
+- **Save Current Position (Slot N)** and **Teleport To Slot N** — reads and
+  writes the local player origin vector (`derived base + 0x24`, resolved by
+  pattern) so saved positions can be restored instantly (verified live).
 - Saved slot coordinates are shown when present; manual **X / Y / Z** fields
-  and **Apply Coordinates** become active once the offset exists.
+  and **Apply Coordinates** write the same verified origin vector.
 
 ### Aimbot Modifications
 
@@ -181,13 +191,24 @@ clickable so they can explain why the action is unavailable.
   ignore me (`notarget`), Quick restart (`fast_restart`), plus the Settings
   tab's quick console command field for any other command. Weapon script ids
   can be overridden with the custom id field if a convenience name is rejected.
-- **Memory-backed actions** (points, round, teleport save/apply, perk grants,
-  kill/freeze/stop-spawn) require validated patterns/offsets for this exact
-  executable build. The overlay performs verified-profile lookups and reports
-  `Unavailable` rather than guessing when a signature is not configured. The
-  full menu, status reporting, toast feedback, hotkey capture and teleport
-  slot memory are always available even while memory cheats are marked
-  unavailable.
+- **Verified memory-backed actions** (Collection Edition build, resolved by
+  byte-pattern scans at runtime):
+  - **Points** — pointer variable `0x028C4FE0` → player data `+0xA0`; read,
+    add and set verified live (HUD immediately showed the written value).
+  - **Teleport** — player origin vector at `0x01C08B64`; save/apply and manual
+    coordinates verified live.
+  - **Unlimited Ammo / Magazine Size** — 5-byte hook at `0x00697A0E`
+    (trampoline) over the engine's ammo clamp; while enabled every shot leaves
+    the clip at the configured Magazine Size. Turning it off restores normal
+    consumption.
+  - **Zombie entity controls** — live entity array `0x01A796F8` with count
+    `0x01C0314C`; Kill All (`+0x184` health → 0, verified), Weaken (health and
+    max health → 1) and Freeze (pins `+0x18`/`+0x11C` origins every frame).
+- **Still unverified** (reported `Unavailable`, never guessed): round counter,
+  perk grants, power-up spawning, stop-spawning, zombie health/damage
+  multipliers. See `docs/offset-research.md`. The full menu, status reporting,
+  toast feedback, hotkey capture and teleport slots always work even while
+  those rows are marked unavailable.
 - **D3D9 hook details:** the `Direct3DCreate9` IAT entry is wrapped, the
   returned `IDirect3D9::CreateDevice` is intercepted, and the game's
   `IDirect3DDevice9` Reset/Present plus `IDirect3DSwapChain9::Present` vtable

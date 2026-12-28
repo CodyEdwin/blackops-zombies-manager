@@ -4,6 +4,50 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.5] - 2026-12-28
+
+### Added — verified memory cheats and longer-range weapon controls
+
+- **Refill Ammo Now** sits at the top of the Weapons menu (console `give ammo`,
+  refills clip and reserve) together with the new **Unlimited Ammo** toggle
+  and **Magazine Size** slider (20–999, default 420).
+- **Unlimited Ammo** hooks the engine ammo clamp at `0x00697A0E` through a
+  near trampoline; while enabled every shot leaves the clip at Magazine Size,
+  and switching it off restores normal ammo. Persisted in a new `[weapons]`
+  section of `config.ini` (round-tripped by the manager).
+- **Kill All Zombies** (health → 0 on every alive ET_ACTOR entity) and
+  **Weaken Zombies To 1 HP** now work through the live entity array
+  (`0x01A796F8`, count `0x01C0314C`) and replace the old dimmed placeholder
+  rows.
+- **Freeze Zombies** now captures each alive zombie's feet position and pins
+  both the origin (`+0x18`) and interpolated origin (`+0x11C`) every frame
+  while enabled.
+- **Points** read/add/set and **Teleport** save/apply/manual coordinates use
+  pattern-resolved memory paths (`0x028C4FE0` → player data `+0xA0`;
+  `0x01C08B64` origin vector) with HUD-verified writes.
+- New `memory_cheats` module centralises the verified memory actions and
+  logs each resolved address at startup.
+
+### Fixed — aimbot head target
+
+- Aimbot now aims at the visible head centre, **68% of the bounding-box
+  height** (46% for chest), instead of a fixed `+64` offset that landed on the
+  padded top edge of the box and missed most shots. The fraction scales
+  automatically for crouched/crawling zombies; live ADS locks registered hits
+  and kills with the new target point.
+- Opening a submenu now always resets its scroll offset to the top, so the
+  first click lands on the top row instead of a stale scrolled position.
+
+### Changed
+
+- Removed the disabled health/damage multiplier sliders and the "Stop
+  Spawning" placeholder from the Zombies tab; notes now describe only what
+  is implemented, and features without verified offsets (round counter,
+  perks, power-ups) remain honestly marked unavailable.
+- Version bumped to v0.1.5.
+
+[0.1.5]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.5
+
 ## [0.1.4] - 2026-12-28
 
 ### Added — Aimbot + ESP and DLC maps

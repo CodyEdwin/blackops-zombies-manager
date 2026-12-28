@@ -78,6 +78,7 @@ native Linux binary and the Windows-specific code stays in one small C module.
 | `hotkeys.[ch]pp` | Key-name parser/formatter, default assignments, action dispatch, capture-friendly string format. |
 | `memory.[ch]pp` | Module base lookup, safe read/write, page protection changes, byte-pattern scanner, PE section helpers. |
 | `game_bridge.[ch]pp` | Console submission via pattern-resolved `Cbuf_AddText`; verified-profile memory reads/writes; feature availability. |
+| `memory_cheats.[ch]pp` | Pattern-resolved Collection Edition memory actions: points (`+0xA0`), player origin, unlimited-ammo clamp hook/trampoline, zombie kill/weaken/freeze through the live entity array. |
 | `cheats.[ch]pp` | Modular registry of actions grouped by category; each entry has id, label, description, default hotkey, type and handler. |
 | `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling, cursor management and font loading (embedded RCDATA fonts for the classic lobby). |
 | `overlay_fonts.hpp` | Accessors for the loaded title/UI/small fonts shared between `overlay.cpp` and the menu. |
@@ -185,11 +186,14 @@ access stay independent:
    `mod_menu.cpp` calls the same methods from buttons, inputs and combos.
 
 The UI never touches the engine directly: actions call `GameBridge`, which
-either submits a console command via `Cbuf_AddText` or resolves a verified
-`signatures::Profile` pointer path with `memory::read/write`. Every action
-returns `{ok, message}` which `ModMenu::notify()` renders as a toast and logs.
-Memory actions with an unverified profile return `{false, "Unavailable: ..."}`
-instead of guessing.
+either submits a console command via `Cbuf_AddText` or uses `MemoryCheats` /
+`signatures::Profile` paths with `memory::read/write`. `MemoryCheats` resolves
+the verified Collection Edition addresses by byte-pattern scan at startup and
+installs the ammo clamp hook; per-frame work (ammo override sync and pinning
+frozen zombies) runs from the swap-chain Present hook. Every action returns
+`{ok, message}` which `ModMenu::notify()` renders as a toast and logs. Memory
+actions without a verified offset (round, perks, power-ups) return
+`{false, "Unavailable: ..."}` instead of guessing.
 
 ### 4. Shared contract (`src/common/zm_actions.h`)
 

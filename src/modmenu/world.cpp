@@ -240,11 +240,18 @@ void GameWorld::update()
 
 Vec3 GameWorld::zombie_aim_point(const ZombieInfo &zombie, bool head)
 {
-    /* Bounding-box data: feet z .. head-top z spans ~73 units for a standing
-     * zombie. Keep x/y on the feet centre line so the target is the torso or
-     * head centre instead of a bounding-box corner. */
+    /* The bounding box (feet -> m_VecPos3 top) is ~73 units tall and the top
+     * edge includes padding above the model. Measured from a live ADS lock
+     * screenshot, the visible face centre sits ~68% of the way up the box and
+     * the torso centre ~46%; aiming at a fixed +64 hit the top edge/hairline
+     * above the head. Use the box height fraction so crouched/crawling
+     * zombies scale too, keeping x/y on the feet centre line. */
+    float height = zombie.head.z - zombie.feet.z;
+    if (!(height > 8.0f)) {
+        height = 8.0f;
+    }
     Vec3 point = zombie.feet;
-    point.z += head ? 64.0f : 46.0f;
+    point.z += height * (head ? 0.68f : 0.46f);
     return point;
 }
 

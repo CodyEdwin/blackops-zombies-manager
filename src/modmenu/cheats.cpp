@@ -214,7 +214,11 @@ ActionResult Cheats::max_ammo()
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    return bridge_->execute_console("give ammo");
+    ActionResult r = bridge_->execute_console("give ammo");
+    if (r.ok) {
+        r.message = "Refill ammo submitted (console: give ammo)";
+    }
+    return r;
 }
 
 ActionResult Cheats::quick_restart()
@@ -400,7 +404,16 @@ ActionResult Cheats::kill_zombies()
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    return { false, "Kill all zombies unavailable: no verified entity list offset for this build" };
+    if (!bridge_->memory().zombie_ready()) {
+        return unavailable("Kill all zombies");
+    }
+    int killed = bridge_->kill_all_zombies();
+    if (killed <= 0) {
+        return { true, "No zombies alive to kill" };
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Killed %d zombie(s) (health -> 0)", killed);
+    return { true, msg };
 }
 
 ActionResult Cheats::toggle_freeze_zombies()
@@ -408,7 +421,29 @@ ActionResult Cheats::toggle_freeze_zombies()
     if (bridge_ == nullptr) {
         return { false, "Game bridge not initialised" };
     }
-    return { false, "Freeze zombies unavailable: no verified entity/AI flag for this build" };
+    if (!bridge_->memory().zombie_ready()) {
+        return unavailable("Freeze zombies");
+    }
+    freeze_zombies_on = !freeze_zombies_on;
+    bridge_->set_zombie_freeze(freeze_zombies_on);
+    return { true, freeze_zombies_on ? "Zombies frozen in place" : "Zombies unfrozen" };
+}
+
+ActionResult Cheats::weaken_zombies()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    if (!bridge_->memory().zombie_ready()) {
+        return unavailable("Weaken zombies");
+    }
+    int weakened = bridge_->weaken_zombies();
+    if (weakened <= 0) {
+        return { true, "No zombies alive to weaken" };
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Weakened %d zombie(s) to 1 HP", weakened);
+    return { true, msg };
 }
 
 ActionResult Cheats::save_position(int slot)

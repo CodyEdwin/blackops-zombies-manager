@@ -91,6 +91,9 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->esp_snaplines = FALSE;
     cfg->esp_max_distance = 1500.0;
 
+    cfg->unlimited_ammo = FALSE;
+    cfg->magazine_size = 420;
+
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         const char *def = zm_hotkey_default_key((ZmActionId)i);
         replace_string(&cfg->hotkeys[i], def);
@@ -231,6 +234,14 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
     } else if (strcmp(key, "esp_max_distance") == 0) {
         double v = parse_double_fallback(value, cfg->esp_max_distance);
         cfg->esp_max_distance = CLAMP(v, 100.0, 4000.0);
+    } else if (strcmp(key, "unlimited_ammo") == 0) {
+        cfg->unlimited_ammo = zm_config_parse_bool(value, cfg->unlimited_ammo);
+    } else if (strcmp(key, "magazine_size") == 0) {
+        double v = parse_double_fallback(value, cfg->magazine_size);
+        int iv = (int)(v + 0.5);
+        if (iv < 20) iv = 20;
+        if (iv > 999) iv = 999;
+        cfg->magazine_size = iv;
     }
     /* Unknown keys are deliberately ignored for forwards compatibility. */
 }
@@ -277,7 +288,8 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
         } else if (g_ascii_strcasecmp(section, "overlay") == 0) {
             apply_general(cfg, key, value);
         } else if (g_ascii_strcasecmp(section, "aimbot") == 0 ||
-                   g_ascii_strcasecmp(section, "esp") == 0) {
+                   g_ascii_strcasecmp(section, "esp") == 0 ||
+                   g_ascii_strcasecmp(section, "weapons") == 0) {
             /* Aimbot/ESP keys are prefixed (aimbot_* / esp_*) and share the
              * generic key/value handler with the other overlay settings. */
             apply_general(cfg, key, value);
@@ -331,6 +343,10 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "esp_distance=%d\n", cfg->esp_distance ? 1 : 0);
     g_string_append_printf(s, "esp_snaplines=%d\n", cfg->esp_snaplines ? 1 : 0);
     g_string_append_printf(s, "esp_max_distance=%.0f\n\n", cfg->esp_max_distance);
+
+    g_string_append(s, "[weapons]\n");
+    g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);
+    g_string_append_printf(s, "magazine_size=%d\n\n", cfg->magazine_size);
 
     g_string_append(s, "[hotkeys]\n");
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {

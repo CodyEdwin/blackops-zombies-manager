@@ -207,6 +207,9 @@ void ZMConfig::set_defaults()
     esp_distance = true;
     esp_snaplines = false;
     esp_max_distance = 1500.0;
+
+    unlimited_ammo = false;
+    magazine_size = 420;
 }
 
 std::string config_default_path()
@@ -338,6 +341,15 @@ bool config_load(ZMConfig &cfg)
             } else if (iequals(key, "esp_max_distance")) {
                 cfg.esp_max_distance = clampd(std::atof(value.c_str()), 100.0, 4000.0);
             }
+        } else if (section == "weapons") {
+            if (iequals(key, "unlimited_ammo")) {
+                cfg.unlimited_ammo = parse_bool(value, cfg.unlimited_ammo);
+            } else if (iequals(key, "magazine_size")) {
+                int v = std::atoi(value.c_str());
+                if (v < 20) v = 20;
+                if (v > 999) v = 999;
+                cfg.magazine_size = v;
+            }
         }
     }
     return true;
@@ -393,4 +405,13 @@ bool config_save_vision(const ZMConfig &cfg)
                       { "esp_snaplines", cfg.esp_snaplines ? "1" : "0" },
                       { "esp_max_distance", esp_dist } }) && ok;
     return ok;
+}
+
+bool config_save_weapons(const ZMConfig &cfg)
+{
+    char mag[16];
+    snprintf(mag, sizeof(mag), "%d", cfg.magazine_size);
+    return update_ini(cfg.path, "weapons",
+                      { { "unlimited_ammo", cfg.unlimited_ammo ? "1" : "0" },
+                        { "magazine_size", mag } });
 }

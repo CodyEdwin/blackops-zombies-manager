@@ -17,7 +17,7 @@ extern "C" {
 
 /* Human-readable version shown by the manager (--version / About tab) and
  * written to the overlay log. Keep in sync with CHANGELOG.md. */
-#define ZM_VERSION "0.1.4"
+#define ZM_VERSION "0.1.5"
 
 /* Configuration file format version. Bump when defaults change in a
  * non-backwards-compatible way; parsers remain tolerant of missing keys. */

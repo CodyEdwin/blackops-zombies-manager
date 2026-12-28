@@ -47,6 +47,7 @@ public:
     ActionResult grant_perk(const char *name);
     ActionResult kill_zombies();
     ActionResult toggle_freeze_zombies();
+    ActionResult weaken_zombies();
     ActionResult save_position(int slot);
     ActionResult teleport_to_slot(int slot);
 
