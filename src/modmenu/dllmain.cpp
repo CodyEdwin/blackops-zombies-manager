@@ -2,9 +2,11 @@
  * dllmain.cpp - DLL entry point for zombies_modmenu.dll.
  *
  * DllMain must stay minimal: it only spawns a bootstrap worker thread (because
- * loading D3D9, creating a dummy device and patching vtables inside DllMain
- * would deadlock the loader lock). The worker installs the hooks with retries;
- * the first Present call then initialises the overlay on the render thread.
+ * loading D3D9 / patching code inside DllMain would deadlock the loader lock).
+ * The worker installs the IAT hook with retries, then stays alive to answer
+ * Black Ops' modal startup dialogs ("Set Optimal Settings?", "Run In Safe
+ * Mode?") with No. The first Present call initialises the ImGui overlay on
+ * the render thread.
  */
 #include <windows.h>
 #include <cwchar>

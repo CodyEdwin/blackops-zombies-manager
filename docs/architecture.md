@@ -40,7 +40,7 @@ can be verified without starting the game.
 | `zm_maps.[ch]` | Static registry of base Zombies maps plus known DLC maps; scans `zone/Common/*.ff` to mark installed maps; detects extra `zombie_*.ff` files. Pure data, no GTK. |
 | `zm_config.[ch]` | Small INI parser/writer with defaults: game directory, Wine prefix, Wine binary, last map, overlay injection flag, hotkey strings. Pure C + GLib. |
 | `zm_hotkeys.[ch]` | Shared hotkey descriptor table (defaults + display strings), lookup helpers and validation. Mirrors the table used by the overlay via `src/common/zm_actions.h`. |
-| `zm_launch.[ch]` | Builds argv arrays and environment for Wine launch: normal or direct `+devmap` map launch, developer-console options, overlay env vars; shell-quotes for CLI preview. Pure logic, unit-tested. |
+| `zm_launch.[ch]` | Builds argv arrays and environment for Wine launch: fullscreen/console flags, auto-map env vars, native XACT `WINEDLLOVERRIDES`, log/config paths; shell-quotes for CLI preview. Also edits `players/config.cfg` for `monkeytoy` and Wine graphics fixes. Pure logic, unit-tested. |
 | `zm_process.[ch]` | Finds the running `BlackOps.exe` Linux PID by scanning `/proc`, checks liveness. |
 | `zm_launcher.c` | Orchestrates `g_spawn_async` for game and injector, polls process state, emits status strings. |
 | `zm_ui_*.[ch]` | GTK 3 window construction split by tab/section: header, map cards, options, settings, hotkey reference, about, status bar. |
@@ -110,26 +110,29 @@ native Linux binary and the Windows-specific code stays in one small C module.
 
 #### Cheat/action model
 
-Every feature is an entry in one registry (`CheatAction`):
+The suite is split into three cooperating pieces so UI, persistence and game
+access stay independent:
 
-```cpp
-struct CheatAction {
-    ZmActionId id;              // stable id shared with the manager docs
-    const char *category;       // "Player", "Weapons", ...
-    const char *label;          // menu label
-    const char *description;    // tooltip / hotkey reference
-    ActionKind kind;            // Toggle, Command, Number, Choice, ...
-    const char *default_key;    // default hotkey (from shared header)
-    ActionHandler handler;      // function pointer
-};
-```
+1. **Shared action contract** (`src/common/zm_actions.h`): `ZmActionId` and the
+   `ZM_HOTKEY_DEFAULTS` table define every hotkeyable action once, with its
+   config key, default key, label and description. Both the manager and the
+   overlay include this header.
+2. **`HotkeyManager`** (`hotkeys.cpp`): parses/validates key strings, captures
+   key combinations from WndProc messages, persists changes surgically to the
+   `[hotkeys]` section of `config.ini`, and matches incoming key/mouse-down
+   messages against active bindings.
+3. **`Cheats`** (`cheats.cpp`): owns feature state (god/noclip toggles, weapon
+   selection, teleport slots, numeric inputs) and exposes one `ActionResult`
+   method per action (`toggle_god`, `give_weapon`, `add_points`, `save_position`,
+   ...). `execute_hotkey(ZmActionId)` dispatches the hotkeyable subset;
+   `mod_menu.cpp` calls the same methods from buttons, inputs and combos.
 
-The UI and hotkey dispatcher both iterate the registry, so adding a feature
-means adding one entry and one handler. Console-backed actions call
-`game_bridge::execute_command("...")`; memory-backed actions use
-`memory::write`/`read` with offsets and validation. Each action reports a
-status string (`OK`, `Unavailable: reason`, etc.) shown as a toast and in the
-status line.
+The UI never touches the engine directly: actions call `GameBridge`, which
+either submits a console command via `Cbuf_AddText` or resolves a verified
+`signatures::Profile` pointer path with `memory::read/write`. Every action
+returns `{ok, message}` which `ModMenu::notify()` renders as a toast and logs.
+Memory actions with an unverified profile return `{false, "Unavailable: ..."}`
+instead of guessing.
 
 ### 4. Shared contract (`src/common/zm_actions.h`)
 
@@ -139,7 +142,9 @@ Plain C/C++-compatible header containing:
 - `ZmActionId` enum and `ZmHotkeyDefault` table (id, config key, default key,
   human label, description).
 - Default config filenames and environment variable names
-  (`ZOMBIES_MANAGER_CONFIG`, `ZOMBIES_MANAGER_LOG`, `ZOMBIES_MANAGER_DLL`).
+  (`ZOMBIES_MANAGER_CONFIG`, `ZOMBIES_MANAGER_LOG`, `ZM_ENV_GAME`,
+  `ZM_ENV_PREFIX`, `ZOMBIES_MANAGER_START_MAP`,
+  `ZOMBIES_MANAGER_FORCE_CONSOLE`, `ZOMBIES_MANAGER_FONT`).
 
 Both programs include the same header so default hotkeys and config keys never
 drift apart. The manager only renders the reference; the overlay is the source

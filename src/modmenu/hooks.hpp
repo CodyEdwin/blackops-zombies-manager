@@ -1,11 +1,16 @@
 /*
- * hooks.hpp - D3D9 vtable hooks for the overlay.
+ * hooks.hpp - Direct3D 9 hook chain for the overlay.
  *
- * We create a tiny hidden D3D9 device once, read the shared
- * IDirect3DDevice9 vtable and replace Present (index 17) and Reset (index 16).
- * Because the vtable lives in d3d9.dll and is shared by every device, this
- * intercepts the game's device whether it was created before or after we were
- * injected. The dummy device is released immediately.
+ * 1. BlackOps.exe's import address table entry for Direct3DCreate9 (d3d9.dll)
+ *    is replaced with our wrapper before the game calls it.
+ * 2. The wrapper calls the real Direct3DCreate9, copies the returned
+ *    IDirect3D9 vtable and swaps CreateDevice (index 16) for our hook.
+ * 3. When the game creates its device, we patch that device's vtable Reset
+ *    (16) and Present (17) entries and the default swap chain's Present (3).
+ *    Black Ops presents through IDirect3DSwapChain9::Present in practice.
+ *
+ * No dummy D3D device is created, so there is no race with the game's own
+ * D3D9 startup under Wine.
  */
 #ifndef ZM_HOOKS_HPP
 #define ZM_HOOKS_HPP
