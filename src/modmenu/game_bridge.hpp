@@ -62,6 +62,12 @@ public:
         memory_.set_ammo_override(active, clip_value);
     }
     bool kill_all_available() const { return memory_.kill_ready(); }
+    bool damage_hook_ready() const { return memory_.damage_hook_ready(); }
+    void set_damage_multiplier(double mult) { memory_.set_damage_multiplier(mult); }
+    int apply_zombie_health_multiplier(double mult)
+    {
+        return memory_.apply_zombie_health_multiplier(mult);
+    }
     int alive_zombie_count() const { return memory_.alive_zombie_count(); }
     int alive_zombie_max_health() const { return memory_.alive_zombie_max_health(); }
     int kill_all_zombies() { return memory_.kill_all_zombies(); }

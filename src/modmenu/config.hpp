@@ -45,6 +45,10 @@ struct ZMConfig {
     bool        unlimited_ammo = false;
     int         magazine_size = 420; /* rounds written after each shot; 20..999 */
 
+    /* [zombies] health / damage multipliers (per-frame, persisted). */
+    double      zombie_health_multiplier = 1.0; /* 1.0 .. 10.0 */
+    double      zombie_damage_multiplier = 1.0; /* 1.0 .. 100.0 (player weapon damage) */
+
     void set_defaults();
 };
 
@@ -61,6 +65,8 @@ bool config_save_overlay(const ZMConfig &cfg);
 bool config_save_vision(const ZMConfig &cfg);
 /* Persist [weapons] (unlimited ammo / magazine size). */
 bool config_save_weapons(const ZMConfig &cfg);
+/* Persist [zombies] (health / damage multipliers). */
+bool config_save_zombies(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

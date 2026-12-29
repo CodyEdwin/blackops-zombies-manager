@@ -48,6 +48,10 @@ typedef struct ZmConfig {
     gboolean unlimited_ammo;
     int      magazine_size;       /* 20 .. 999 rounds */
 
+    /* [zombies] multipliers (overlay per-frame). */
+    double   zombie_health_multiplier; /* 1.0 .. 10.0 */
+    double   zombie_damage_multiplier; /* 1.0 .. 100.0 */
+
     /* [hotkeys], one string per ZmActionId. Never NULL. */
     char    *hotkeys[ZM_ACTION_COUNT];
 } ZmConfig;

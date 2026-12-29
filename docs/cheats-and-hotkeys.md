@@ -103,8 +103,20 @@ clickable so they can explain why the action is unavailable.
   (origin and interpolated origin copies) every frame until turned off
   (verified live: six zombies held identical coordinates for 2.5 s, then
   moved again after toggling off).
-- Power-ups, "stop spawning" and health/damage multiplier sliders are not
-  implemented yet (no verified offsets).
+- **Zombie health multiplier** slider (1.0x–10.0x, default 1.0x) — scales
+  every living zombie's max health and current health from its spawn value
+  each frame (new spawns included; Weaken Zombies' 1 HP is left alone). Saved
+  in `[zombies] zombie_health_multiplier`. Verified live at 2.93x: round-1
+  zombies became 440/440 max HP, including zombies spawned during the round;
+  persisted and applied again after relaunch.
+- **Zombie damage multiplier** slider (1.0x–100.0x, default 1.0x) — scales
+  every weapon hit the player deals to a zombie through an in-process hook on
+  `G_Damage` (Kill All and incoming zombie damage are untouched). Saved in
+  `[zombies] zombie_damage_multiplier`. Verified live at 8.60x: log
+  `Damage multiplier: zombie hit 14 -> 120 (8.60x)` and the zombie lost the
+  scaled health.
+- Power-up spawning and stop-spawning are not implemented yet (no verified
+  offsets; both depend on map-specific GSC script state).
 
 ### Round Modifications
 
@@ -238,14 +250,19 @@ clickable so they can explain why the action is unavailable.
     player as attacker and lethal damage (verified: health 150 → -999,
     points/kills credited, round advanced), Weaken sets health and max health
     to 1, Freeze pins `+0x18`/`+0x11C` origins every frame.
+  - **Zombie multipliers** — health: per-frame per-entity baseline tracker
+    writing scaled max/current health (`+0x184`/`+0x188`); damage: 8-byte
+    prologue hook on `G_Damage` to a C handler that scales player→ET_ACTOR
+    hits (pattern `83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84`,
+    trampoline at a near allocation).
   - **Perks** — engine client perk words at `client + 0x4FC` / `client +
     0x1B64` (client pointer at player entity `+0x13C`), Juggernog max health
     160, Deadshot client flag bit 12; verified live.
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
-  round-number writes, power-up spawning, stop-spawning, zombie health/damage
-  multipliers. Next Round advances by finishing the current round instead.
-  See `docs/offset-research.md`. The full menu, status reporting, toast
-  feedback, hotkey capture and teleport slots always work.
+  round-number writes, power-up spawning and stop-spawning. Next Round
+  advances by finishing the current round instead. See
+  `docs/offset-research.md`. The full menu, status reporting, toast feedback,
+  hotkey capture and teleport slots always work.
 - **D3D9 hook details:** the `Direct3DCreate9` IAT entry is wrapped, the
   returned `IDirect3D9::CreateDevice` is intercepted, and the game's
   `IDirect3DDevice9` Reset/Present plus `IDirect3DSwapChain9::Present` vtable

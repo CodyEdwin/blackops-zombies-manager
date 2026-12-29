@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.7] - 2026-12-28
+
+### Added — zombie health and damage multipliers
+
+- **Zombie health multiplier** slider in the Zombies tab (1.0x–10.0x, default
+  1.0x). A per-frame tuner tracks every living ET_ACTOR zombie by entity
+  index with its unscaled base max health and writes
+  `round(base * multiplier)` to max health, scaling current health
+  proportionally (new spawns are picked up automatically; late same-round
+  spawns and next-round zombies are scaled too). Weaken Zombies' manual 1 HP
+  is left alone until that zombie dies or its health is changed again.
+  Verified live: 2.93x → all round-1 zombies spawned/rescaled to 440/440 max
+  health (150 × 2.93), including new zombies.
+- **Zombie damage multiplier** slider (1.0x–100.0x, default 1.0x): your
+  weapon-style hits on zombies are scaled through an in-process hook on
+  `G_Damage` (`0x005405C0`). The hook copies the original 8-byte prologue to
+  a near trampoline and redirects the entry to a C function that only scales
+  hits where the victim is an ET_ACTOR entity, the attacker is the player
+  entity and damage is ≤ 50,000,000 (so Kill All and incoming zombie damage
+  are untouched). Verified live at 8.60x: log `zombie hit 14 -> 120 (8.60x)`
+  and the zombie's health dropped accordingly; subsequent Next Round test at
+  2.93x health worked (440 → 733 base health, 250 × 2.93).
+- Both values persist in a new `[zombies]` section of `config.ini`
+  (`zombie_health_multiplier`, `zombie_damage_multiplier`), saved surgically
+  by the overlay and round-tripped by the manager.
+- Zombies tab now shows the two sliders; the label clipping and order were
+  checked against the live overlay. The note now only lists power-up spawning
+  and stop-spawning as not implemented.
+
+### Changed
+
+- Version bumped to v0.1.7.
+
+[0.1.7]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.1.7
+
 ## [0.1.6] - 2026-12-28
 
 ### Added — working perks and a reliable Next Round flow

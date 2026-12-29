@@ -777,9 +777,14 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     g_app.world.update();
     g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu);
 
-    /* Keep the ammo override in sync with the Weapons menu / config, and pin
-     * frozen zombies every frame while Freeze Zombies is enabled. */
+    /* Keep the ammo override in sync with the Weapons menu / config, pin
+     * frozen zombies every frame while Freeze Zombies is enabled, and apply
+     * the zombie health / player damage multipliers. The health multiplier
+     * runs before the Next Round state machine so newly spawned next-round
+     * zombies are already scaled when their base health is compared. */
     g_app.bridge.set_ammo_override(g_app.cfg.unlimited_ammo, g_app.cfg.magazine_size);
+    g_app.bridge.set_damage_multiplier(g_app.cfg.zombie_damage_multiplier);
+    g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier);
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
         g_app.bridge.apply_zombie_freeze();
     }

@@ -76,11 +76,13 @@ anti-cheat.
     **Perks** (all eight BO1 perks written into the engine's client perk
     bits; Juggernog sets max health 160, Deadshot sets its client flag, a
     compact in-game badge row shows active perks, and Remove All Perks clears
-    them). **Next Round** (Round tab + F8) finishes the current round and
+    them). **Zombie health multiplier** (1–10x) and **Zombie damage
+    multiplier** (1–100x, weapon hits on zombies via a G_Damage hook) are
+    applied live from the Zombies tab. **Next Round** (Round tab + F8) finishes the current round and
     keeps clearing same-round late spawns until the next round's zombies
     appear. Directly setting an arbitrary round number, power-up spawning and
-    zombie health/damage multipliers remain unimplemented and are described as
-    such in the menu (no guessed writes).
+    stop-spawning remain unimplemented and are described as such in the menu
+    (no guessed writes).
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
     console).

@@ -11,8 +11,58 @@
 #include <cstring>
 
 AmmoOverride g_zm_ammo = { 0, 0, { 0, 0 } };
+DamageMultiplier g_zm_damage = { 0, 100, { 0, 0 } };
 
 namespace {
+
+/* G_Damage hook plumbing: the hook function (cdecl, same signature as
+ * G_Damage) scales damage for player -> zombie hits and then calls the
+ * relocated original prologue through g_damage_orig_fn. */
+typedef void (__cdecl *GDamageOrigFn)(void *targ, void *inflictor, void *attacker,
+                                      float *dir, float *point, int damage, int dflags,
+                                      int mod, int hitloc, int ps_time, int accuracy,
+                                      int extra1, int extra2);
+GDamageOrigFn g_damage_orig_fn = nullptr;
+uintptr_t g_zombie_lo = 0;
+uintptr_t g_zombie_hi = 0;
+void *g_player_ent = nullptr;
+
+void __cdecl gdamage_hook(void *targ, void *inflictor, void *attacker, float *dir,
+                          float *point, int damage, int flags, int mod, int hitloc,
+                          int ps_time, int accuracy, int extra1, int extra2)
+{
+    if (g_zm_damage.active && g_damage_orig_fn != nullptr) {
+        const uintptr_t victim = (uintptr_t)targ;
+        const bool victim_is_zombie = victim >= g_zombie_lo && victim < g_zombie_hi;
+        /* Leave very large damage (e.g. Kill All's 1e8) and non-player damage
+         * untouched; only weapon-style player hits on entity zombies scale. */
+        if (damage > 0 && damage <= 50000000 && victim_is_zombie &&
+            attacker == g_player_ent) {
+            uint64_t scaled = ((uint64_t)(uint32_t)damage *
+                               (uint64_t)g_zm_damage.percent) / 100u;
+            if (scaled < 1) {
+                scaled = 1;
+            }
+            if (scaled > 50000000u) {
+                scaled = 50000000u;
+            }
+            if ((int)scaled != damage) {
+                static int logged_hits = 0;
+                if (logged_hits < 12) {
+                    ZM_LOG_INFO("Damage multiplier: zombie hit %d -> %u (%.2fx)",
+                                damage, (unsigned)scaled,
+                                (double)g_zm_damage.percent / 100.0);
+                    logged_hits++;
+                }
+                damage = (int)scaled;
+            }
+        }
+    }
+    if (g_damage_orig_fn != nullptr) {
+        g_damage_orig_fn(targ, inflictor, attacker, dir, point, damage, flags, mod,
+                         hitloc, ps_time, accuracy, extra1, extra2);
+    }
+}
 
 const char *const kMoneyPattern = "A3 ? ? ? ? E8 ? ? ? ? 6A 00 A3";
 const char *const kPlayerStatePattern =
@@ -174,6 +224,63 @@ bool MemoryCheats::install_ammo_hook()
     return true;
 }
 
+bool MemoryCheats::install_damage_hook()
+{
+    const uintptr_t site = mem::pattern_scan(kGDamagePattern);
+    if (site == 0) {
+        ZM_LOG_WARN("Damage hook: G_Damage pattern not found; damage multiplier unavailable");
+        return false;
+    }
+    /* The first 8 bytes are position-independent prologue instructions:
+     * 83 EC 10       sub esp,0x10
+     * 57             push edi
+     * 8B 7C 24 18    mov edi,[esp+0x18]   (edi = targ)
+     * Copy them to a trampoline that jumps back to site+8. */
+    static const uint8_t kPrologue[8] = { 0x83, 0xEC, 0x10, 0x57,
+                                          0x8B, 0x7C, 0x24, 0x18 };
+    const intptr_t delta = (intptr_t)&gdamage_hook - (intptr_t)(site + 5);
+    if (delta < -2000000000LL || delta > 2000000000LL) {
+        ZM_LOG_WARN("Damage hook: hook function out of rel32 range; damage multiplier unavailable");
+        return false;
+    }
+    uint8_t *tramp = reinterpret_cast<uint8_t *>(alloc_near(site, 64));
+    if (tramp == nullptr) {
+        ZM_LOG_WARN("Damage hook: could not allocate trampoline");
+        return false;
+    }
+    std::memcpy(tramp, kPrologue, sizeof(kPrologue));
+    tramp[8] = 0xE9;
+    const int32_t back_rel = (int32_t)((intptr_t)(site + 8) - (intptr_t)(tramp + 13));
+    std::memcpy(tramp + 9, &back_rel, 4);
+    tramp[13] = 0xCC;
+
+    DWORD old_protect = 0;
+    if (!VirtualProtect((LPVOID)site, 8, PAGE_EXECUTE_READWRITE, &old_protect)) {
+        ZM_LOG_WARN("Damage hook: VirtualProtect failed (%lu)", (unsigned long)GetLastError());
+        return false;
+    }
+    uint8_t patch[8];
+    patch[0] = 0xE9;
+    const int32_t rel = (int32_t)delta;
+    std::memcpy(patch + 1, &rel, 4);
+    patch[5] = 0x90;
+    patch[6] = 0x90;
+    patch[7] = 0x90;
+    std::memcpy((void *)site, patch, sizeof(patch));
+    DWORD ignored = 0;
+    VirtualProtect((LPVOID)site, 8, old_protect, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)site, 8);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)tramp, 16);
+
+    g_damage_ = reinterpret_cast<GDamageFn>(site);
+    damage_orig_ = reinterpret_cast<GDamageFn>(tramp);
+    g_damage_orig_fn = reinterpret_cast<GDamageOrigFn>(tramp);
+    damage_hook_ok_ = true;
+    ZM_LOG_INFO("MemoryCheats: G_Damage at 0x%08lx (hook installed, trampoline=%p)",
+                (unsigned long)site, tramp);
+    return true;
+}
+
 bool MemoryCheats::resolve()
 {
     points_ready_ = false;
@@ -184,6 +291,16 @@ bool MemoryCheats::resolve()
     entity_list_ = 0;
     entity_count_ = 0;
     g_damage_ = nullptr;
+    damage_orig_ = nullptr;
+    damage_hook_ok_ = false;
+    g_damage_orig_fn = nullptr;
+    g_zombie_lo = 0;
+    g_zombie_hi = 0;
+    g_player_ent = nullptr;
+    g_zm_damage.active = 0;
+    for (int i = 0; i < kHealthSlots; ++i) {
+        health_slots_[i].used = false;
+    }
 
     /* Points: the first instruction stores the player-data pointer into a
      * static variable; its immediate is the address of that pointer. */
@@ -218,14 +335,22 @@ bool MemoryCheats::resolve()
                     (unsigned long)entity_list_, (unsigned long)entity_count_);
     }
 
-    /* G_Damage is used by Kill All so deaths go through the engine's normal
-     * damage pipeline (script death events, kill counter, round advance). */
-    const uintptr_t gdamage = mem::pattern_scan(kGDamagePattern);
-    if (gdamage != 0) {
-        g_damage_ = reinterpret_cast<GDamageFn>(gdamage);
-        ZM_LOG_INFO("MemoryCheats: G_Damage at 0x%08lx", (unsigned long)gdamage);
-    } else {
-        ZM_LOG_WARN("MemoryCheats: G_Damage pattern not found; Kill All unavailable");
+    if (entity_list_ != 0) {
+        g_zombie_lo = entity_list_;
+        g_zombie_hi = entity_list_ + (uintptr_t)kMaxEntities * kEntitySize;
+        g_player_ent = reinterpret_cast<void *>(entity_list_);
+    }
+
+    /* G_Damage is used by Kill All and by the damage multiplier hook. */
+    if (!install_damage_hook()) {
+        const uintptr_t gdamage = mem::pattern_scan(kGDamagePattern);
+        if (gdamage != 0) {
+            g_damage_ = reinterpret_cast<GDamageFn>(gdamage);
+            ZM_LOG_INFO("MemoryCheats: G_Damage at 0x%08lx (hook not installed; Kill All only)",
+                        (unsigned long)gdamage);
+        } else {
+            ZM_LOG_WARN("MemoryCheats: G_Damage pattern not found; Kill All unavailable");
+        }
     }
 
     if (install_ammo_hook()) {
@@ -491,6 +616,141 @@ bool MemoryCheats::remove_all_perks()
 /* Zombie entity controls                                                     */
 /* ------------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------- */
+/* Multipliers                                                                */
+/* ------------------------------------------------------------------------- */
+
+void MemoryCheats::set_damage_multiplier(double mult)
+{
+    if (!damage_hook_ok_) {
+        g_zm_damage.active = 0;
+        return;
+    }
+    if (!std::isfinite(mult) || mult < 1.0) {
+        mult = 1.0;
+    }
+    if (mult > 100.0) {
+        mult = 100.0;
+    }
+    uint32_t pct = (uint32_t)(mult * 100.0 + 0.5);
+    if (pct < 100u) {
+        pct = 100u;
+    }
+    if (pct > 10000u) {
+        pct = 10000u;
+    }
+    g_zm_damage.percent = pct;
+    g_zm_damage.active = (pct != 100u) ? 1u : 0u;
+}
+
+int MemoryCheats::apply_zombie_health_multiplier(double mult)
+{
+    if (!zombie_ready() || !std::isfinite(mult)) {
+        return 0;
+    }
+    if (mult < 1.0) {
+        mult = 1.0;
+    }
+    if (mult > 10.0) {
+        mult = 10.0;
+    }
+    uint32_t count = 0;
+    if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
+        for (int k = 0; k < kHealthSlots; ++k) {
+            health_slots_[k].used = false;
+        }
+        return 0;
+    }
+    const uintptr_t bytes = (uintptr_t)count * kEntitySize;
+    if (!mem::is_readable(entity_list_, (size_t)bytes)) {
+        return 0;
+    }
+    bool seen[kHealthSlots] = {};
+    uint8_t *base = reinterpret_cast<uint8_t *>(entity_list_);
+    int adjusted = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t *ent = base + (size_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t hp = 0;
+        int32_t max_hp = 0;
+        std::memcpy(&type, ent + kEntityType, sizeof(type));
+        std::memcpy(&hp, ent + kEntityHealth, sizeof(hp));
+        std::memcpy(&max_hp, ent + kEntityMaxHealth, sizeof(max_hp));
+        if (type != kEntityTypeActor || hp <= 0 || max_hp <= 0) {
+            continue;
+        }
+        int s = -1;
+        for (int k = 0; k < kHealthSlots; ++k) {
+            if (health_slots_[k].used && health_slots_[k].index == (int)i) {
+                s = k;
+                break;
+            }
+        }
+        if (s < 0) {
+            for (int k = 0; k < kHealthSlots; ++k) {
+                if (!health_slots_[k].used) {
+                    s = k;
+                    break;
+                }
+            }
+            if (s < 0) {
+                continue; /* table full; zombies are <= 24 alive in practice */
+            }
+            ZombieHealthSlot &ns = health_slots_[s];
+            ns.index = (int)i;
+            ns.base_max = max_hp;
+            ns.written_max = max_hp;
+            ns.manual = false;
+            ns.used = true;
+        }
+        seen[s] = true;
+        ZombieHealthSlot &sl = health_slots_[s];
+        if (sl.manual) {
+            if (max_hp == sl.written_max) {
+                continue; /* Weaken set it to 1 HP; keep it until it dies/changes */
+            }
+            sl.manual = false;
+            sl.base_max = max_hp;
+            sl.written_max = max_hp;
+        } else if (max_hp != sl.written_max) {
+            /* External change or entity index reused by a fresh zombie. */
+            sl.base_max = max_hp;
+            sl.written_max = max_hp;
+        }
+        long long scaled = (long long)std::llround((double)sl.base_max * mult);
+        if (scaled < 1) {
+            scaled = 1;
+        }
+        if (scaled > 20000000LL) {
+            scaled = 20000000LL;
+        }
+        const int target = (int)scaled;
+        if (target == max_hp) {
+            continue;
+        }
+        long long nh = (long long)hp * (long long)target / (long long)max_hp;
+        if (nh < 1) {
+            nh = 1;
+        }
+        if (nh > target) {
+            nh = target;
+        }
+        const int32_t new_hp = (int32_t)nh;
+        const uintptr_t ent_addr = entity_list_ + (uintptr_t)i * kEntitySize;
+        if (mem::write(ent_addr + kEntityMaxHealth, target) &&
+            mem::write(ent_addr + kEntityHealth, new_hp)) {
+            sl.written_max = target;
+            adjusted++;
+        }
+    }
+    for (int k = 0; k < kHealthSlots; ++k) {
+        if (health_slots_[k].used && !seen[k]) {
+            health_slots_[k].used = false;
+        }
+    }
+    return adjusted;
+}
+
 int MemoryCheats::alive_zombie_count() const
 {
     if (!zombie_ready()) {
@@ -593,7 +853,8 @@ int MemoryCheats::kill_all_zombies()
          * hit before applying damage. The hit-location table index 0
          * (none) scales damage by 1.0. Verified live: health 150 -> -999,
          * kill counted and points awarded. */
-        g_damage_(ent, player_entity, player_entity, dir, point, 100000000,
+        GDamageFn damage_fn = damage_orig_ != nullptr ? damage_orig_ : g_damage_;
+        damage_fn(ent, player_entity, player_entity, dir, point, 100000000,
                   0, 0, -1, 0, 0, 0, 0);
         killed++;
     }
@@ -630,6 +891,32 @@ int MemoryCheats::weaken_zombies()
         if (mem::write(ent_addr + kEntityHealth, one) &&
             mem::write(ent_addr + kEntityMaxHealth, one)) {
             weak++;
+            /* Mark the health slot as manually weakened so the health
+             * multiplier does not rescale this 1 HP zombie. */
+            int s = -1;
+            for (int k = 0; k < kHealthSlots; ++k) {
+                if (health_slots_[k].used && health_slots_[k].index == (int)i) {
+                    s = k;
+                    break;
+                }
+            }
+            if (s < 0) {
+                for (int k = 0; k < kHealthSlots; ++k) {
+                    if (!health_slots_[k].used) {
+                        s = k;
+                        break;
+                    }
+                }
+                if (s >= 0) {
+                    health_slots_[s].index = (int)i;
+                    health_slots_[s].used = true;
+                }
+            }
+            if (s >= 0) {
+                health_slots_[s].manual = true;
+                health_slots_[s].base_max = 1;
+                health_slots_[s].written_max = 1;
+            }
         }
     }
     return weak;

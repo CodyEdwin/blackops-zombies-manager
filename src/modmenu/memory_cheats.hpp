@@ -38,6 +38,14 @@ struct AmmoOverride {
 };
 extern AmmoOverride g_zm_ammo;
 
+/* Shared with the G_Damage hook: scales player damage to zombies only. */
+struct DamageMultiplier {
+    volatile uint32_t active; /* 0 = pass through, 1 = scale player->zombie hits */
+    volatile uint32_t percent;/* 100 = 1.0x, 1000 = 10x, 10000 = 100x */
+    volatile uint32_t reserved[2];
+};
+extern DamageMultiplier g_zm_damage;
+
 class MemoryCheats {
 public:
     bool resolve();
@@ -69,6 +77,7 @@ public:
     /* ---- Zombie entity controls ---- */
     bool zombie_ready() const { return entity_list_ != 0 && entity_count_ != 0; }
     bool kill_ready() const { return zombie_ready() && g_damage_ != nullptr; }
+    bool damage_hook_ready() const { return damage_hook_ok_; }
     int alive_zombie_count() const;
     int alive_zombie_max_health() const; /* highest max HP among alive actors */
     int kill_all_zombies();      /* lethal G_Damage on every alive ET_ACTOR */
@@ -76,6 +85,15 @@ public:
     void set_zombie_freeze(bool freeze);
     int apply_zombie_freeze();   /* called each frame while freeze is active */
     int teleport_zombies_to_player();
+
+    /* ---- Multipliers (per-frame from the Present hook) ---- */
+    /* Scales damage dealt by the player entity to ET_ACTOR zombies via the
+     * in-process G_Damage hook. Slider range 1.0x .. 100.0x. */
+    void set_damage_multiplier(double mult);
+    /* Scales living zombies' max/current health from a per-zombie baseline
+     * (1.0x .. 10.0x). Tracks new spawns, keeps changes proportional and
+     * respects Weaken Zombies (manual 1 HP is left alone). */
+    int apply_zombie_health_multiplier(double mult);
 
 private:
     bool points_ready_ = false;
@@ -104,12 +122,25 @@ private:
                                       int mod, int hitloc, int ps_time, int accuracy,
                                       int extra1, int extra2);
     GDamageFn g_damage_ = nullptr;
+    GDamageFn damage_orig_ = nullptr;  /* trampoline: original G_Damage prologue + rest */
+    bool damage_hook_ok_ = false;
+
+    struct ZombieHealthSlot {
+        int index;
+        int base_max;    /* unscaled max health of this zombie */
+        int written_max; /* last max health written by the multiplier */
+        bool manual;     /* Weaken set it to 1 HP; do not rescale while it holds */
+        bool used;
+    };
+    static const int kHealthSlots = 128;
+    ZombieHealthSlot health_slots_[128] = {};
 
     uintptr_t client_ptr() const;
     bool set_player_max_health(int value);
     bool write_perk_bits(uint32_t add_mask, uint32_t clear_mask);
 
     bool install_ammo_hook();
+    bool install_damage_hook();
 };
 
 #endif /* ZM_MEMORY_CHEATS_HPP */

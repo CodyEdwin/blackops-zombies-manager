@@ -94,6 +94,9 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->unlimited_ammo = FALSE;
     cfg->magazine_size = 420;
 
+    cfg->zombie_health_multiplier = 1.0;
+    cfg->zombie_damage_multiplier = 1.0;
+
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         const char *def = zm_hotkey_default_key((ZmActionId)i);
         replace_string(&cfg->hotkeys[i], def);
@@ -242,6 +245,12 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         if (iv < 20) iv = 20;
         if (iv > 999) iv = 999;
         cfg->magazine_size = iv;
+    } else if (strcmp(key, "zombie_health_multiplier") == 0) {
+        double v = parse_double_fallback(value, cfg->zombie_health_multiplier);
+        cfg->zombie_health_multiplier = CLAMP(v, 1.0, 10.0);
+    } else if (strcmp(key, "zombie_damage_multiplier") == 0) {
+        double v = parse_double_fallback(value, cfg->zombie_damage_multiplier);
+        cfg->zombie_damage_multiplier = CLAMP(v, 1.0, 100.0);
     }
     /* Unknown keys are deliberately ignored for forwards compatibility. */
 }
@@ -289,8 +298,9 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
             apply_general(cfg, key, value);
         } else if (g_ascii_strcasecmp(section, "aimbot") == 0 ||
                    g_ascii_strcasecmp(section, "esp") == 0 ||
-                   g_ascii_strcasecmp(section, "weapons") == 0) {
-            /* Aimbot/ESP keys are prefixed (aimbot_* / esp_*) and share the
+                   g_ascii_strcasecmp(section, "weapons") == 0 ||
+                   g_ascii_strcasecmp(section, "zombies") == 0) {
+            /* Aimbot/ESP/weapons/zombies keys are prefixed and share the
              * generic key/value handler with the other overlay settings. */
             apply_general(cfg, key, value);
         }
@@ -347,6 +357,10 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append(s, "[weapons]\n");
     g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);
     g_string_append_printf(s, "magazine_size=%d\n\n", cfg->magazine_size);
+
+    g_string_append(s, "[zombies]\n");
+    g_string_append_printf(s, "zombie_health_multiplier=%.2f\n", cfg->zombie_health_multiplier);
+    g_string_append_printf(s, "zombie_damage_multiplier=%.2f\n\n", cfg->zombie_damage_multiplier);
 
     g_string_append(s, "[hotkeys]\n");
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {

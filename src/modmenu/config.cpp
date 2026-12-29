@@ -210,6 +210,9 @@ void ZMConfig::set_defaults()
 
     unlimited_ammo = false;
     magazine_size = 420;
+
+    zombie_health_multiplier = 1.0;
+    zombie_damage_multiplier = 1.0;
 }
 
 std::string config_default_path()
@@ -350,6 +353,17 @@ bool config_load(ZMConfig &cfg)
                 if (v > 999) v = 999;
                 cfg.magazine_size = v;
             }
+        } else if (section == "zombies") {
+            auto clampd = [](double v, double lo, double hi) {
+                return v < lo ? lo : (v > hi ? hi : v);
+            };
+            if (iequals(key, "zombie_health_multiplier")) {
+                cfg.zombie_health_multiplier =
+                    clampd(std::atof(value.c_str()), 1.0, 10.0);
+            } else if (iequals(key, "zombie_damage_multiplier")) {
+                cfg.zombie_damage_multiplier =
+                    clampd(std::atof(value.c_str()), 1.0, 100.0);
+            }
         }
     }
     return true;
@@ -414,4 +428,15 @@ bool config_save_weapons(const ZMConfig &cfg)
     return update_ini(cfg.path, "weapons",
                       { { "unlimited_ammo", cfg.unlimited_ammo ? "1" : "0" },
                         { "magazine_size", mag } });
+}
+
+bool config_save_zombies(const ZMConfig &cfg)
+{
+    char hp[32];
+    char dmg[32];
+    snprintf(hp, sizeof(hp), "%.2f", cfg.zombie_health_multiplier);
+    snprintf(dmg, sizeof(dmg), "%.2f", cfg.zombie_damage_multiplier);
+    return update_ini(cfg.path, "zombies",
+                      { { "zombie_health_multiplier", hp },
+                        { "zombie_damage_multiplier", dmg } });
 }

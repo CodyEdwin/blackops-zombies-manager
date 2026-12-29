@@ -146,6 +146,8 @@ reports `Unavailable` instead of writing to a guess.
 | Kill engine function `G_Damage` | pattern `83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84` → `0x005405C0` | Called as `G_Damage(victim, inflictor=player, attacker=player, dir, point, damage=100000000, flags=0, mod=0, -1, hitlocIdx=0, 0, 0, 0)`. `mod` must be a real means of death: `-1` makes G_Damage drop the hit before applying damage (found empirically with a variant probe); `mod = 0` works. `hitlocIdx = 0` has damage scale 1.0 in the table at `0x1A564C0` (`index -1` is 0.0). Verified live: health 150 → `-999`, kill count + points awarded, round ends and advances normally. |
 | Perk storage | client pointer at player entity `+0x13C` (→ `0x01C08B40` in solo); perk words `client + 0x4FC` and `client + 0x1B64` | Two bits per perk (`3 << (index*2)`), OR-ed into both words — exactly what the engine's `setperk` script-method handler (`0x007D8FF0`, table entry `0x00A53080`) writes; `hasperk` handler `0x007D90B0`, `unsetperk` `0x007D9170`. Index 0..14 resolved by the runtime specialty table at `0xBDF2CC` via string hash `sum(lower(c)*(0x77+i))` (engine function `0x00584480`): 0 `specialty_longersprint`, 3 `specialty_fastreload`, 6 `specialty_flakjacket`, 7 `specialty_armorvest`, 8 `specialty_quickrevive`, 10 `specialty_rof`, 13 `specialty_deadshot`, 14 `specialty_additionalprimaryweapon`. |
 | Perk side effects | Juggernog: player entity `+0x184`/`+0x188`, client `+0x1AC0` = 160. Deadshot: client `+0xE4` bit 12. | From the `setmaxhealth` script handler (`0x007F5020`) and `setclientflag` handler (`0x008063C0`, flag index 12 = `_ZOMBIE_PLAYER_FLAG_DEADSHOT_PERK` from the scripts). Verified live: after Grant All Perks health/max = 160/160, flags `0x1000`, both perk words `0x3C33F0C3`; Remove All Perks → 100/100, flags 0, words 0. |
+| Damage multiplier hook | Installed at `G_Damage` `0x005405C0` (same pattern). | The first 8 bytes (`83 EC 10 57 8B 7C 24 18`: sub esp,0x10; push edi; mov edi,[esp+0x18]) are copied to a near trampoline that jumps back to `G_Damage+8`; the entry is patched with `E9 rel32` to a cdecl C handler. The handler scales `damage` only when `g_zm_damage.active`, the victim is inside `[g_entities, g_entities + 4096*0x34C)`, `attacker == player entity (g_entities[0])` and `damage <= 50,000,000` (so Kill All's 1e8 and incoming zombie hits pass through unchanged). Verified live at 8.60x: `Damage multiplier: zombie hit 14 -> 120 (8.60x)` and the zombie lost the scaled health. |
+| Health multiplier tuner | Per-frame over alive ET_ACTOR entities (`+0x184` health, `+0x188` max health). | Tracks up to 128 alive zombies by entity index with their unscaled `base_max`. Each frame writes `round(base_max * mult)` to max health and scales current health proportionally (`hp * target / max`, clamped 1..target). New zombies and late same-round spawns are picked up automatically; when Weaken Zombies sets 1/1 the slot is marked manual and is not rescaled while it holds. Verified live at 2.93x: round-1 zombies 150 → 440/440 (including mid-round spawns); Next Round at this multiplier compared scaled health (440 → 733 = 250 × 2.93) and left the next-round zombies alive. |
 
 Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
 `g_entities` `0x01A796F8`, entity count `0x01C0314C`, cgame pointer variable
@@ -180,7 +182,7 @@ spawns by comparing zombie base max health (which strictly increases each
 round, capped at 1,000,000). The next round's first zombie has max health
 above the captured baseline; at that point clearing stops.
 
-## Current status in v0.1.6
+## Current status in v0.1.7
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -194,8 +196,10 @@ above the captured baseline; at that point clearing stops.
   and kills while locked.
 - **Verified memory cheats:** points, teleport/position, unlimited ammo +
   magazine size, refill ammo, real G_Damage Kill All, weaken/freeze zombies,
-  perks (grant all / individual / remove all with Juggernog health and
-  Deadshot flag), Next Round via finishing the round, weapons via console.
+  zombie health multiplier (1–10x) and zombie damage multiplier (1–100x via
+  the G_Damage hook), perks (grant all / individual / remove all with
+  Juggernog health and Deadshot flag), Next Round via finishing the round,
+  weapons via console.
 - **Still not implemented (honest menu notes, never guessed):** arbitrary
-  round-number writes, power-up spawning, stop-spawning, zombie health/damage
-  multipliers, script HUD perk icons, solo Quick Revive lives.
+  round-number writes, power-up spawning, stop-spawning, script HUD perk
+  icons, solo Quick Revive lives.

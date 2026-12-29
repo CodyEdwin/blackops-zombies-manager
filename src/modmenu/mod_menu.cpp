@@ -842,8 +842,28 @@ void ModMenu::draw_zombies_tab()
          "deaths, points and round advance); Weaken Zombies sets health to 1 HP; "
          "Freeze Zombies pins every alive zombie at its current position every "
          "frame until switched off.");
-    note("Power-up spawning and zombie health/damage multipliers are not "
-         "implemented yet.", true);
+    ImGui::TextUnformatted("Zombie health multiplier (1.0x - 10.0x)");
+    float health_mult = (float)cfg_.zombie_health_multiplier;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##zombie_health_multiplier", &health_mult, 1.0f, 10.0f, "%.2fx")) {
+        cfg_.zombie_health_multiplier = health_mult;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_zombies(cfg_);
+    }
+    ImGui::TextUnformatted("Zombie damage multiplier (1.0x - 100.0x)");
+    float damage_mult = (float)cfg_.zombie_damage_multiplier;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##zombie_damage_multiplier", &damage_mult, 1.0f, 100.0f, "%.1fx")) {
+        cfg_.zombie_damage_multiplier = damage_mult;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_zombies(cfg_);
+    }
+    note("Health multiplier scales each living zombie's max/current health from "
+         "its spawn value (Weaken Zombies' 1 HP is left alone). Damage multiplier "
+         "scales every hit your weapons deal to zombies through the G_Damage hook.");
+    note("Power-up spawning and stop-spawning are not implemented yet.", true);
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }

@@ -172,6 +172,9 @@ static void test_config_defaults_and_parse(void)
         "[weapons]\n"
         "unlimited_ammo=1\n"
         "magazine_size=123\n"
+        "[zombies]\n"
+        "zombie_health_multiplier=3.50\n"
+        "zombie_damage_multiplier=12.0\n"
         "[hotkeys]\n"
         "toggle_menu=F8\n"
         "god_mode=Ctrl+G\n"
@@ -206,6 +209,8 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpfloat_with_epsilon(cfg->esp_max_distance, 2345.0, 0.001);
     g_assert_true(cfg->unlimited_ammo);
     g_assert_cmpint(cfg->magazine_size, ==, 123);
+    g_assert_cmpfloat_with_epsilon(cfg->zombie_health_multiplier, 3.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->zombie_damage_multiplier, 12.0, 0.001);
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_TOGGLE_MENU), ==, "F8");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_GOD_MODE), ==, "Ctrl+G");
     /* Unspecified hotkey keeps its default. */
@@ -228,6 +233,8 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->esp_snaplines = TRUE;
     cfg->unlimited_ammo = TRUE;
     cfg->magazine_size = 77;
+    cfg->zombie_health_multiplier = 2.5;
+    cfg->zombie_damage_multiplier = 25.0;
     zm_config_set_hotkey(cfg, ZM_ACTION_GOD_MODE, "Shift+F1");
 
     char *text = zm_config_to_string(cfg);
@@ -243,6 +250,9 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "[weapons]"));
     g_assert_nonnull(strstr(text, "unlimited_ammo=1"));
     g_assert_nonnull(strstr(text, "magazine_size=77"));
+    g_assert_nonnull(strstr(text, "[zombies]"));
+    g_assert_nonnull(strstr(text, "zombie_health_multiplier=2.50"));
+    g_assert_nonnull(strstr(text, "zombie_damage_multiplier=25.00"));
 
     ZmConfig *parsed = zm_config_new();
     GError *error = NULL;
@@ -258,6 +268,8 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_true(parsed->esp_snaplines);
     g_assert_true(parsed->unlimited_ammo);
     g_assert_cmpint(parsed->magazine_size, ==, 77);
+    g_assert_cmpfloat_with_epsilon(parsed->zombie_health_multiplier, 2.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->zombie_damage_multiplier, 25.0, 0.001);
     g_assert_cmpstr(zm_config_get_hotkey(parsed, ZM_ACTION_GOD_MODE), ==, "Shift+F1");
 
     /* Empty key resets to shared default; reset restores all defaults. */
