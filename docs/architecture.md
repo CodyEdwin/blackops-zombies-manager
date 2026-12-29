@@ -190,9 +190,10 @@ either submits a console command via `Cbuf_AddText` or uses `MemoryCheats` /
 `signatures::Profile` paths with `memory::read/write`. `MemoryCheats` resolves
 the verified Collection Edition addresses by byte-pattern scan at startup and
 installs the ammo clamp hook and the G_Damage hook; per-frame work (ammo
-override sync, zombie health scaling, damage multiplier sync, pinning frozen
-zombies, the round-finish state machine and active-perk badge drawing) runs
-from the swap-chain Present hook. Every action returns `{ok, message}` which
+override sync, g_speed sync, zombie health scaling, damage multiplier sync,
+pinning frozen zombies, the round-finish state machine, triggerbot taps,
+fullbright/no-fog console toggles, ESP/radar/crosshair drawing and
+active-perk badge drawing) runs from the swap-chain Present hook. Every action returns `{ok, message}` which
 `ModMenu::notify()` renders as a toast and logs. Actions without verified
 support (arbitrary round writes, power-ups, stop-spawning) return
 `{false, "Unavailable: ..."}` instead of guessing.

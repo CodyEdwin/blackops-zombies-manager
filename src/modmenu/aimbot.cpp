@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 /* Global shared with the injected trampoline (see aimbot.hpp). */
@@ -256,10 +257,12 @@ void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open
     /* ---- Target selection: smallest angular distance to crosshair. ---- */
     const float fov_limit = (float)cfg.aimbot_fov;
     const float max_dist = (float)cfg.aimbot_max_distance;
+    const int target_mode = cfg.aimbot_target_mode; /* 0 crosshair, 1 nearest, 2 lowest HP */
     int best_index = -1;
     float best_angle = 1.0e9f;
     float best_dist = 0.0f;
-    Vec3 best_target{};
+    int best_health = 0x7FFFFFFF;
+    const ZombieInfo *best_zombie = nullptr;
 
     for (const ZombieInfo &z : world.zombies) {
         if (z.distance > max_dist) {
@@ -278,19 +281,43 @@ void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open
         if (angle > fov_limit) {
             continue;
         }
-        /* Prefer the smallest angular distance; break ties by distance. */
-        if (angle < best_angle - 0.05f ||
-            (std::fabs(angle - best_angle) <= 0.05f && z.distance < best_dist)) {
+        bool better = false;
+        if (best_index < 0) {
+            better = true;
+        } else if (target_mode == 1) {
+            /* Nearest zombie inside the FOV cone. */
+            better = z.distance < best_dist - 0.5f ||
+                     (std::fabs(z.distance - best_dist) <= 0.5f && angle < best_angle);
+        } else if (target_mode == 2) {
+            /* Lowest current health first, then closest to the crosshair. */
+            better = z.health < best_health ||
+                     (z.health == best_health && angle < best_angle);
+        } else {
+            /* Default: smallest angular distance to the crosshair. */
+            better = angle < best_angle - 0.05f ||
+                     (std::fabs(angle - best_angle) <= 0.05f && z.distance < best_dist);
+        }
+        if (better) {
             best_angle = angle;
             best_dist = z.distance;
+            best_health = z.health;
             best_index = z.index;
-            best_target = target;
+            best_zombie = &z;
         }
     }
 
-    if (best_index < 0) {
+    if (best_index < 0 || best_zombie == nullptr) {
         clear_override("No target inside aim FOV");
         return;
+    }
+
+    /* Optional lead prediction: add velocity * lead time to the aim point. */
+    Vec3 best_target = GameWorld::zombie_aim_point(*best_zombie, cfg.aimbot_head);
+    if (cfg.aimbot_lead_ms > 0.0) {
+        const float lead = (float)(cfg.aimbot_lead_ms / 1000.0);
+        best_target.x += best_zombie->velocity.x * lead;
+        best_target.y += best_zombie->velocity.y * lead;
+        best_target.z += best_zombie->velocity.z * lead;
     }
 
     /* ---- Angular aim math -------------------------------------------------
@@ -308,7 +335,24 @@ void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open
     if (desired_yaw < 0.0f) {
         desired_yaw += 360.0f;
     }
-    const float desired_pitch = std::atan2(-dz, std::sqrt(dx * dx + dy * dy)) * 57.2957795f;
+    float desired_pitch = std::atan2(-dz, std::sqrt(dx * dx + dy * dy)) * 57.2957795f;
+
+    /* Humanisation wobble: a small random offset refreshed every ~100-170 ms
+     * so the lock is never mathematically perfect. */
+    if (cfg.aimbot_jitter > 0.001) {
+        static double next_jitter_ms = 0.0;
+        static float jitter_yaw = 0.0f;
+        static float jitter_pitch = 0.0f;
+        const double now_ms = now * 1000.0;
+        if (now_ms >= next_jitter_ms) {
+            const float amp = (float)cfg.aimbot_jitter;
+            jitter_yaw = ((float)std::rand() / (float)RAND_MAX * 2.0f - 1.0f) * amp;
+            jitter_pitch = ((float)std::rand() / (float)RAND_MAX * 2.0f - 1.0f) * amp * 0.6f;
+            next_jitter_ms = now_ms + 90.0 + (double)(std::rand() % 80);
+        }
+        desired_yaw += jitter_yaw;
+        desired_pitch += jitter_pitch;
+    }
 
     const float current_yaw = world.view_yaw;
     const float current_pitch = world.view_pitch;

@@ -31,6 +31,12 @@ struct ZMConfig {
     double      aimbot_fov = 20.0;       /* half-angle cone around the crosshair */
     double      aimbot_max_distance = 800.0;
     double      aimbot_smoothing = 0.35; /* 1.0 = snap, lower = smoother */
+    int         aimbot_target_mode = 0;  /* 0 crosshair, 1 nearest, 2 lowest HP */
+    double      aimbot_lead_ms = 0.0;    /* 0..250 ms velocity lead */
+    double      aimbot_jitter = 0.0;     /* 0..5 deg humanisation wobble */
+    bool        triggerbot_enabled = false;
+    int         triggerbot_delay_ms = 60; /* 0..300 ms on-target delay */
+    int         triggerbot_chance = 100;  /* 1..100 percent per burst */
 
     /* [esp] (edited in the in-game ESP tab, persisted by the overlay). */
     bool        esp_enabled = false;
@@ -39,6 +45,16 @@ struct ZMConfig {
     bool        esp_distance = true;
     bool        esp_snaplines = false;
     double      esp_max_distance = 1500.0;
+    bool        esp_health_bars = true;
+    bool        esp_names = true;
+    bool        esp_radar = false;
+    bool        esp_crosshair = false;
+    bool        esp_fov_circle = true;
+    bool        esp_fullbright = false;
+    bool        esp_nofog = false;
+
+    /* [player] movement tweaks. */
+    double      player_speed_mult = 1.0; /* 1.0 .. 3.0 (g_speed multiplier) */
 
     /* [weapons] unlimited ammo hook + magazine size override (Collection
      * Edition ammo clamp hook). */
@@ -67,6 +83,8 @@ bool config_save_vision(const ZMConfig &cfg);
 bool config_save_weapons(const ZMConfig &cfg);
 /* Persist [zombies] (health / damage multipliers). */
 bool config_save_zombies(const ZMConfig &cfg);
+/* Persist [player] (speed multiplier). */
+bool config_save_player(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

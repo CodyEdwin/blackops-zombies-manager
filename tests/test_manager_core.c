@@ -162,6 +162,12 @@ static void test_config_defaults_and_parse(void)
         "aimbot_fov=33.5\n"
         "aimbot_max_distance=1234\n"
         "aimbot_smoothing=0.75\n"
+        "aimbot_target_mode=2\n"
+        "aimbot_lead_ms=120\n"
+        "aimbot_jitter=1.50\n"
+        "triggerbot_enabled=1\n"
+        "triggerbot_delay_ms=80\n"
+        "triggerbot_chance=55\n"
         "[esp]\n"
         "esp_enabled=yes\n"
         "esp_boxes=0\n"
@@ -169,6 +175,15 @@ static void test_config_defaults_and_parse(void)
         "esp_distance=0\n"
         "esp_snaplines=1\n"
         "esp_max_distance=2345\n"
+        "esp_health_bars=0\n"
+        "esp_names=0\n"
+        "esp_radar=1\n"
+        "esp_crosshair=1\n"
+        "esp_fov_circle=0\n"
+        "esp_fullbright=1\n"
+        "esp_nofog=1\n"
+        "[player]\n"
+        "player_speed_mult=2.25\n"
         "[weapons]\n"
         "unlimited_ammo=1\n"
         "magazine_size=123\n"
@@ -207,6 +222,20 @@ static void test_config_defaults_and_parse(void)
     g_assert_false(cfg->esp_distance);
     g_assert_true(cfg->esp_snaplines);
     g_assert_cmpfloat_with_epsilon(cfg->esp_max_distance, 2345.0, 0.001);
+    g_assert_cmpint(cfg->aimbot_target_mode, ==, 2);
+    g_assert_cmpfloat_with_epsilon(cfg->aimbot_lead_ms, 120.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->aimbot_jitter, 1.5, 0.001);
+    g_assert_true(cfg->triggerbot_enabled);
+    g_assert_cmpint(cfg->triggerbot_delay_ms, ==, 80);
+    g_assert_cmpint(cfg->triggerbot_chance, ==, 55);
+    g_assert_false(cfg->esp_health_bars);
+    g_assert_false(cfg->esp_names);
+    g_assert_true(cfg->esp_radar);
+    g_assert_true(cfg->esp_crosshair);
+    g_assert_false(cfg->esp_fov_circle);
+    g_assert_true(cfg->esp_fullbright);
+    g_assert_true(cfg->esp_nofog);
+    g_assert_cmpfloat_with_epsilon(cfg->player_speed_mult, 2.25, 0.001);
     g_assert_true(cfg->unlimited_ammo);
     g_assert_cmpint(cfg->magazine_size, ==, 123);
     g_assert_cmpfloat_with_epsilon(cfg->zombie_health_multiplier, 3.5, 0.001);
@@ -235,6 +264,20 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->magazine_size = 77;
     cfg->zombie_health_multiplier = 2.5;
     cfg->zombie_damage_multiplier = 25.0;
+    cfg->aimbot_target_mode = 1;
+    cfg->aimbot_lead_ms = 80.0;
+    cfg->aimbot_jitter = 2.0;
+    cfg->triggerbot_enabled = TRUE;
+    cfg->triggerbot_delay_ms = 100;
+    cfg->triggerbot_chance = 75;
+    cfg->esp_health_bars = TRUE;
+    cfg->esp_names = FALSE;
+    cfg->esp_radar = TRUE;
+    cfg->esp_crosshair = TRUE;
+    cfg->esp_fov_circle = FALSE;
+    cfg->esp_fullbright = TRUE;
+    cfg->esp_nofog = TRUE;
+    cfg->player_speed_mult = 1.75;
     zm_config_set_hotkey(cfg, ZM_ACTION_GOD_MODE, "Shift+F1");
 
     char *text = zm_config_to_string(cfg);
@@ -253,6 +296,21 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "[zombies]"));
     g_assert_nonnull(strstr(text, "zombie_health_multiplier=2.50"));
     g_assert_nonnull(strstr(text, "zombie_damage_multiplier=25.00"));
+    g_assert_nonnull(strstr(text, "aimbot_target_mode=1"));
+    g_assert_nonnull(strstr(text, "aimbot_lead_ms=80"));
+    g_assert_nonnull(strstr(text, "aimbot_jitter=2.00"));
+    g_assert_nonnull(strstr(text, "triggerbot_enabled=1"));
+    g_assert_nonnull(strstr(text, "triggerbot_delay_ms=100"));
+    g_assert_nonnull(strstr(text, "triggerbot_chance=75"));
+    g_assert_nonnull(strstr(text, "esp_health_bars=1"));
+    g_assert_nonnull(strstr(text, "esp_names=0"));
+    g_assert_nonnull(strstr(text, "esp_radar=1"));
+    g_assert_nonnull(strstr(text, "esp_crosshair=1"));
+    g_assert_nonnull(strstr(text, "esp_fov_circle=0"));
+    g_assert_nonnull(strstr(text, "esp_fullbright=1"));
+    g_assert_nonnull(strstr(text, "esp_nofog=1"));
+    g_assert_nonnull(strstr(text, "[player]"));
+    g_assert_nonnull(strstr(text, "player_speed_mult=1.75"));
 
     ZmConfig *parsed = zm_config_new();
     GError *error = NULL;
@@ -270,6 +328,20 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_cmpint(parsed->magazine_size, ==, 77);
     g_assert_cmpfloat_with_epsilon(parsed->zombie_health_multiplier, 2.5, 0.001);
     g_assert_cmpfloat_with_epsilon(parsed->zombie_damage_multiplier, 25.0, 0.001);
+    g_assert_cmpint(parsed->aimbot_target_mode, ==, 1);
+    g_assert_cmpfloat_with_epsilon(parsed->aimbot_lead_ms, 80.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->aimbot_jitter, 2.0, 0.001);
+    g_assert_true(parsed->triggerbot_enabled);
+    g_assert_cmpint(parsed->triggerbot_delay_ms, ==, 100);
+    g_assert_cmpint(parsed->triggerbot_chance, ==, 75);
+    g_assert_true(parsed->esp_health_bars);
+    g_assert_false(parsed->esp_names);
+    g_assert_true(parsed->esp_radar);
+    g_assert_true(parsed->esp_crosshair);
+    g_assert_false(parsed->esp_fov_circle);
+    g_assert_true(parsed->esp_fullbright);
+    g_assert_true(parsed->esp_nofog);
+    g_assert_cmpfloat_with_epsilon(parsed->player_speed_mult, 1.75, 0.001);
     g_assert_cmpstr(zm_config_get_hotkey(parsed, ZM_ACTION_GOD_MODE), ==, "Shift+F1");
 
     /* Empty key resets to shared default; reset restores all defaults. */

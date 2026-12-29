@@ -74,6 +74,9 @@ const char *const kEntityCountPattern = "03 F1 A3 ? ? ? ?";
  * cmp byte [edi+0x157],0 (entity take-damage gate). Unique in the exe. */
 const char *const kGDamagePattern =
     "83 EC 10 57 8B 7C 24 18 80 BF 57 01 00 00 00 0F 84";
+/* `mov ecx, ds:<g_speed ptr var>; cvtsi2ss xmm1, [ecx+0x18]` — the player
+ * movement speed dvar (int value at dvar + 0x18; default 190). */
+const char *const kSpeedPattern = "8B 0D 10 18 C0 01 F3 0F 2A 49 18";
 
 constexpr uint32_t kPointsOffset = 0xA0;
 constexpr uint32_t kPlayerOriginOffset = 0x24;
@@ -290,6 +293,8 @@ bool MemoryCheats::resolve()
     player_origin_addr_ = 0;
     entity_list_ = 0;
     entity_count_ = 0;
+    speed_ptr_var_ = 0;
+    speed_base_ = 0;
     g_damage_ = nullptr;
     damage_orig_ = nullptr;
     damage_hook_ok_ = false;
@@ -339,6 +344,24 @@ bool MemoryCheats::resolve()
         g_zombie_lo = entity_list_;
         g_zombie_hi = entity_list_ + (uintptr_t)kMaxEntities * kEntitySize;
         g_player_ent = reinterpret_cast<void *>(entity_list_);
+    }
+
+    /* g_speed dvar pointer variable (for the speed multiplier). */
+    const uintptr_t speed_match = mem::pattern_scan(kSpeedPattern);
+    uintptr_t speed_var = 0;
+    if (speed_match != 0 && read_imm32(speed_match, 2, speed_var)) {
+        speed_ptr_var_ = speed_var;
+        uint32_t dvar_ptr = 0;
+        if (mem::read(speed_var, dvar_ptr) && dvar_ptr >= 0x10000 && dvar_ptr <= 0x7FFFFFFF) {
+            int32_t base = 0;
+            if (mem::read((uintptr_t)dvar_ptr + 0x18, base) && base > 0 && base < 10000) {
+                speed_base_ = base;
+            }
+        }
+        ZM_LOG_INFO("MemoryCheats: g_speed dvar var at 0x%08lx (base=%d)",
+                    (unsigned long)speed_ptr_var_, speed_base_);
+    } else {
+        ZM_LOG_WARN("MemoryCheats: g_speed pattern not found; speed multiplier unavailable");
     }
 
     /* G_Damage is used by Kill All and by the damage multiplier hook. */
@@ -619,6 +642,44 @@ bool MemoryCheats::remove_all_perks()
 /* ------------------------------------------------------------------------- */
 /* Multipliers                                                                */
 /* ------------------------------------------------------------------------- */
+
+void MemoryCheats::set_speed_multiplier(double mult)
+{
+    if (speed_ptr_var_ == 0) {
+        return;
+    }
+    uint32_t ptr = 0;
+    if (!mem::read(speed_ptr_var_, ptr) || ptr < 0x10000u || ptr > 0x7FFFFFFFu) {
+        return;
+    }
+    if (speed_base_ <= 0) {
+        int32_t cur = 0;
+        if (mem::read((uintptr_t)ptr + 0x18, cur) && cur > 0 && cur < 10000) {
+            speed_base_ = (int)cur;
+        } else {
+            speed_base_ = 190;
+        }
+    }
+    if (!std::isfinite(mult) || mult < 1.0) {
+        mult = 1.0;
+    }
+    if (mult > 3.0) {
+        mult = 3.0;
+    }
+    int target = (int)((double)speed_base_ * mult + 0.5);
+    if (target < 1) {
+        target = 1;
+    }
+    if (target > speed_base_ * 3) {
+        target = speed_base_ * 3;
+    }
+    int32_t cur = 0;
+    if (mem::read((uintptr_t)ptr + 0x18, cur) && cur == target) {
+        return; /* already applied */
+    }
+    int32_t value = target;
+    (void)mem::write((uintptr_t)ptr + 0x18, value);
+}
 
 void MemoryCheats::set_damage_multiplier(double mult)
 {

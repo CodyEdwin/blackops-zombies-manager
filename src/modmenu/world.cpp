@@ -202,6 +202,17 @@ void GameWorld::update()
         return;
     }
 
+    /* Frame delta for zombie velocity (aim prediction / lead). */
+    float track_dt = 0.0f;
+    if (last_update_tick_ != 0 && now > last_update_tick_) {
+        track_dt = (float)(now - last_update_tick_) / 1000.0f;
+        if (track_dt < 0.002f || track_dt > 0.25f) {
+            track_dt = 0.0f;
+        }
+    }
+    last_update_tick_ = now;
+    bool track_seen[kMaxVelocityTracks] = {};
+
     const uint8_t *base = reinterpret_cast<const uint8_t *>(entity_list_);
     const Vec3 zero{ 0.0f, 0.0f, 0.0f };
     (void)zero;
@@ -228,6 +239,35 @@ void GameWorld::update()
         }
         zombie.health = health;
         zombie.max_health = max_health > 0 ? max_health : health;
+
+        /* Velocity from the previous frame's feet position (per entity index). */
+        int slot = -1;
+        for (int t = 0; t < velocity_track_count_; ++t) {
+            if (velocity_tracks_[t].index == (int)i) {
+                slot = t;
+                break;
+            }
+        }
+        if (slot >= 0) {
+            if (track_dt > 0.0f) {
+                Vec3 v;
+                v.x = (zombie.feet.x - velocity_tracks_[slot].feet.x) / track_dt;
+                v.y = (zombie.feet.y - velocity_tracks_[slot].feet.y) / track_dt;
+                v.z = (zombie.feet.z - velocity_tracks_[slot].feet.z) / track_dt;
+                const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+                if (std::isfinite(speed) && speed <= 2500.0f) {
+                    zombie.velocity = v;
+                }
+            }
+            velocity_tracks_[slot].feet = zombie.feet;
+            track_seen[slot] = true;
+        } else if (velocity_track_count_ < kMaxVelocityTracks) {
+            slot = velocity_track_count_++;
+            velocity_tracks_[slot].index = (int)i;
+            velocity_tracks_[slot].feet = zombie.feet;
+            track_seen[slot] = true;
+        }
+
         const Vec3 body = zombie_aim_point(zombie, false);
         zombie.distance = length3(subtract3(body, eye));
         if (!std::isfinite(zombie.distance) || zombie.distance > 6000.0f) {
@@ -235,6 +275,17 @@ void GameWorld::update()
         }
         state_.zombies.push_back(zombie);
     }
+    /* Drop velocity tracks for zombies that are no longer alive. */
+    int keep = 0;
+    for (int t = 0; t < velocity_track_count_; ++t) {
+        if (track_seen[t]) {
+            if (keep != t) {
+                velocity_tracks_[keep] = velocity_tracks_[t];
+            }
+            keep++;
+        }
+    }
+    velocity_track_count_ = keep;
     state_.valid = true;
 }
 

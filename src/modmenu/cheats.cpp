@@ -5,7 +5,9 @@
 
 #include "log.hpp"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -368,6 +370,88 @@ void Cheats::tick_finish_round()
     /* Still the same round (late spawns / leftover zombies): keep clearing. */
     bridge_->kill_all_zombies();
     finish_empty_since_ms_ = 0;
+}
+
+void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool menu_open)
+{
+    const unsigned long now = GetTickCount();
+    auto release = [&]() {
+        if (trigger_firing_ && bridge_ != nullptr) {
+            bridge_->execute_console("-attack", false);
+        }
+        trigger_firing_ = false;
+        trigger_seen_since_ms_ = 0;
+    };
+    if (!cfg.triggerbot_enabled || menu_open || !world.valid || bridge_ == nullptr ||
+        !bridge_->console_available()) {
+        if (trigger_firing_ && bridge_ != nullptr) {
+            bridge_->execute_console("-attack", false);
+        }
+        trigger_firing_ = false;
+        trigger_seen_since_ms_ = 0;
+        return;
+    }
+
+    /* Is the crosshair on any zombie body? Tolerance scales with the body's
+     * angular half-width (about 22 units) and never drops below 0.55 deg. */
+    bool on_target = false;
+    for (const ZombieInfo &z : world.zombies) {
+        if (z.health <= 0 || z.distance > 3000.0f) {
+            continue;
+        }
+        const Vec3 body = GameWorld::zombie_aim_point(z, false);
+        const float dx = body.x - world.eye.x;
+        const float dy = body.y - world.eye.y;
+        const float dz = body.z - world.eye.z;
+        const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (len < 1.0f) {
+            continue;
+        }
+        float cosang = (dx * world.forward.x + dy * world.forward.y + dz * world.forward.z) / len;
+        cosang = std::fmax(-1.0f, std::fmin(1.0f, cosang));
+        const float angle = std::acos(cosang) * 57.2957795f;
+        const float tol = std::fmax(0.55f, std::atan2(22.0f, len) * 57.2957795f);
+        if (angle <= tol) {
+            on_target = true;
+            break;
+        }
+    }
+    if (!on_target) {
+        release();
+        return;
+    }
+
+    if (trigger_firing_) {
+        if ((long)(now - trigger_release_at_ms_) >= 0) {
+            release();
+            trigger_cooldown_until_ms_ = now + 90ul; /* short pause between taps */
+        }
+        return;
+    }
+    if ((long)(now - trigger_cooldown_until_ms_) < 0) {
+        return;
+    }
+    if (trigger_seen_since_ms_ == 0) {
+        trigger_seen_since_ms_ = now;
+    }
+    const unsigned long delay =
+        (unsigned long)(cfg.triggerbot_delay_ms < 0 ? 0 : cfg.triggerbot_delay_ms);
+    if (now - trigger_seen_since_ms_ < delay) {
+        return;
+    }
+    int chance = cfg.triggerbot_chance;
+    if (chance < 1) chance = 1;
+    if (chance > 100) chance = 100;
+    if (chance < 100 && (std::rand() % 100) >= chance) {
+        trigger_seen_since_ms_ = now; /* failed roll: wait another delay interval */
+        return;
+    }
+    ActionResult r = bridge_->execute_console("+attack");
+    if (r.ok) {
+        trigger_firing_ = true;
+        trigger_release_at_ms_ = now + 70ul;
+        trigger_seen_since_ms_ = 0;
+    }
 }
 
 ActionResult Cheats::give_weapon(const std::string &weapon_id, bool upgraded)

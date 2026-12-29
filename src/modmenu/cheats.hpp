@@ -14,6 +14,7 @@
 #include "config.hpp"
 #include "game_bridge.hpp"
 #include "hotkeys.hpp"
+#include "world.hpp"
 
 struct WeaponOption {
     const char *label;        /* display name */
@@ -32,6 +33,10 @@ public:
      * Next Round clears the current wave (including late spawns of the same
      * round) and stops as soon as the following round's zombies appear. */
     void tick_finish_round();
+
+    /* Per-frame triggerbot: fires a short +attack/-attack tap when the
+     * crosshair rests on a zombie after the configured delay/chance roll. */
+    void tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool menu_open);
 
     /* Console-backed actions. */
     ActionResult toggle_god();
@@ -92,6 +97,10 @@ private:
     unsigned long finish_started_ms_ = 0;
     unsigned long finish_empty_since_ms_ = 0;
     int finish_baseline_hp_ = 0;
+    bool trigger_firing_ = false;
+    unsigned long trigger_seen_since_ms_ = 0;
+    unsigned long trigger_release_at_ms_ = 0;
+    unsigned long trigger_cooldown_until_ms_ = 0;
 
     ActionResult unavailable(const char *feature) const;
 };

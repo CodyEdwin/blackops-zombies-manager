@@ -86,6 +86,10 @@ public:
     int apply_zombie_freeze();   /* called each frame while freeze is active */
     int teleport_zombies_to_player();
 
+    /* ---- Player speed (g_speed dvar, 1.0x .. 3.0x) ---- */
+    bool speed_ready() const { return speed_ptr_var_ != 0; }
+    void set_speed_multiplier(double mult);
+
     /* ---- Multipliers (per-frame from the Present hook) ---- */
     /* Scales damage dealt by the player entity to ET_ACTOR zombies via the
      * in-process G_Damage hook. Slider range 1.0x .. 100.0x. */
@@ -112,6 +116,8 @@ private:
     uintptr_t player_origin_addr_ = 0; /* player origin [x,y,z] */
     uintptr_t entity_list_ = 0;
     uintptr_t entity_count_ = 0;
+    uintptr_t speed_ptr_var_ = 0; /* static dvar pointer variable for g_speed */
+    int speed_base_ = 0;          /* original g_speed value (captured lazily) */
 
     uintptr_t ammo_site_ = 0;
     void *ammo_trampoline_ = nullptr;

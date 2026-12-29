@@ -58,13 +58,21 @@ anti-cheat.
     at the chosen count; turning it off restores normal ammo.
   - **Aimbot**: targets the zombie head centre at **68% of the bounding-box
     height** (face region, 46% for chest) instead of the padded box top,
-    picks the zombie closest to the crosshair inside the FOV cone and
-    smoothly steers the camera through a verified view-angle hook. Default
-    mode only engages while aiming down sights (LT / right mouse); can be
-    switched to Always On, with FOV/max-distance/smoothing sliders.
-  - **ESP / Visuals**: red target boxes with health, distance and optional
-    snaplines over every live zombie, projected through the live camera. Can
-    stay on while playing with the lobby closed.
+    with **Target Priority** (crosshair / nearest / lowest health), **lead
+    prediction** (velocity tracking, 0–250 ms), **humanisation jitter**
+    (0–5°) and smooth camera steering through a verified view-angle hook.
+    Default mode only engages while aiming down sights (LT / right mouse);
+    can be switched to Always On, with FOV/max-distance/smoothing sliders.
+    **Triggerbot** with delay (0–300 ms) and chance (1–100%) fires short
+    `+attack`/`-attack` taps when the crosshair rests on a zombie.
+  - **ESP / Visuals**: red target boxes with names (`Zombie` / `Crawler`),
+    health text + bars, distance, optional snaplines, a top-right **radar**
+    of nearby zombies, a custom crosshair, the aimbot FOV circle, and
+    **Fullbright** / **Disable Fog** console toggles. Can stay on while
+    playing with the lobby closed.
+  - **Player speed multiplier** (1–3x) writes the `g_speed` dvar; plus
+    console `god` / `noclip` and memory teleport.
+  - Full feature catalogue with status per item: `docs/feature-plan.md`.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,
     Shangri-La, Moon and the Rezurrection maps are detected and playable.

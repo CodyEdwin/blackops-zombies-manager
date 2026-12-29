@@ -760,6 +760,32 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * this is reliable under Wine even for very short synthetic taps. */
     auto_start_tick();
 
+    /* Apply world-drawing dvar toggles through the console bridge whenever
+     * the config value changes (fullbright / no-fog). */
+    {
+        static int last_fullbright = -1;
+        static int last_nofog = -1;
+        if (g_app.bridge.console_available()) {
+            const int fb = g_app.cfg.esp_fullbright ? 1 : 0;
+            if (fb != last_fullbright) {
+                ActionResult r = g_app.bridge.execute_console(fb ? "r_fullbright 1" : "r_fullbright 0");
+                if (r.ok) {
+                    last_fullbright = fb;
+                    ZM_LOG_INFO("Fullbright %s", fb ? "ON" : "OFF");
+                }
+            }
+            const int nf = g_app.cfg.esp_nofog ? 1 : 0;
+            if (nf != last_nofog) {
+                ActionResult r1 = g_app.bridge.execute_console(nf ? "r_fog_disable 1" : "r_fog_disable 0");
+                ActionResult r2 = g_app.bridge.execute_console(nf ? "r_fog 0" : "r_fog 1");
+                if (r1.ok && r2.ok) {
+                    last_nofog = nf;
+                    ZM_LOG_INFO("No-Fog %s", nf ? "ON" : "OFF");
+                }
+            }
+        }
+    }
+
     /* ADS + knife gesture toggles the modded-lobby overlay. */
     if (g_app.imgui_ready && !g_app.hotkeys.capturing()) {
         bool gesture = detect_toggle_gesture();
@@ -783,6 +809,7 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * runs before the Next Round state machine so newly spawned next-round
      * zombies are already scaled when their base health is compared. */
     g_app.bridge.set_ammo_override(g_app.cfg.unlimited_ammo, g_app.cfg.magazine_size);
+    g_app.bridge.set_speed_multiplier(g_app.cfg.player_speed_mult);
     g_app.bridge.set_damage_multiplier(g_app.cfg.zombie_damage_multiplier);
     g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier);
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
@@ -790,6 +817,7 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     }
     if (g_app.cheats) {
         g_app.cheats->tick_finish_round();
+        g_app.cheats->tick_triggerbot(g_app.world.state(), g_app.cfg, g_app.show_menu);
     }
 
     static bool logged_first_frame = false;
@@ -814,10 +842,14 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     }
     update_cursor(g_app.show_menu);
 
-    /* ESP and the perk badges need ImGui frames even with the lobby closed
-     * (no input is routed to ImGui or captured from the game while show_menu
-     * is false). */
-    const bool esp_visible = g_app.cfg.esp_enabled && g_app.world.state().valid;
+    /* ESP/HUD visuals, the FOV ring, custom crosshair, radar and perk badges
+     * need ImGui frames even with the lobby closed (no input is routed to
+     * ImGui or captured from the game while show_menu is false). */
+    const WorldState &world_state = g_app.world.state();
+    const bool esp_visible = world_state.valid &&
+                             (g_app.cfg.esp_enabled || g_app.cfg.esp_crosshair ||
+                              g_app.cfg.esp_radar ||
+                              (g_app.cfg.aimbot_enabled && g_app.cfg.esp_fov_circle));
     bool badges_visible = false;
     if (!g_app.show_menu && g_app.bridge.perks_available()) {
         for (int i = 0; i < 8; ++i) {
@@ -832,7 +864,7 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         if (esp_visible) {
-            g_app.esp.draw(g_app.world.state(), g_app.cfg);
+            g_app.esp.draw(world_state, g_app.cfg);
         }
         if (badges_visible) {
             draw_perk_badges();

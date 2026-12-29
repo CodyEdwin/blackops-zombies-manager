@@ -723,6 +723,15 @@ void ModMenu::draw_player_tab()
         note("Points editing needs a verified local-player pointer path for this build "
              "(see docs/offset-research.md; no offsets are guessed).", true);
     }
+    ImGui::TextUnformatted("Player speed multiplier (g_speed)");
+    float speed_mult = (float)cfg_.player_speed_mult;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_speed_mult", &speed_mult, 1.0f, 3.0f, "%.2fx")) {
+        cfg_.player_speed_mult = speed_mult;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
     ImGui::TextDisabled("Build profile v%s  |  Console: %s  |  Player offsets: %s",
                         ZM_VERSION, console ? "ready" : "disabled",
                         points ? "verified" : "not verified");
@@ -1034,12 +1043,31 @@ void ModMenu::draw_aimbot_tab()
         cfg_.aimbot_head = !cfg_.aimbot_head;
         config_save_vision(cfg_);
     }
+    {
+        static const char *const kPriority[] = { "Crosshair", "Nearest", "Lowest Health" };
+        int mode = cfg_.aimbot_target_mode;
+        if (mode < 0 || mode > 2) {
+            mode = 0;
+        }
+        char label[64];
+        snprintf(label, sizeof(label), "Target Priority: %s", kPriority[mode]);
+        if (lobby_row(label)) {
+            cfg_.aimbot_target_mode = (mode + 1) % 3;
+            config_save_vision(cfg_);
+        }
+    }
+    if (lobby_row(cfg_.triggerbot_enabled ? "Triggerbot (ON)" : "Triggerbot (OFF)")) {
+        cfg_.triggerbot_enabled = !cfg_.triggerbot_enabled;
+        config_save_vision(cfg_);
+    }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
-    note("Tracks the closest zombie inside the FOV cone and smoothly steers the "
-         "camera at the selected bone. Solo/offline only.");
+    note("Tracks the chosen zombie inside the FOV cone (priority: angle to the "
+         "crosshair, nearest distance or lowest health) and smoothly steers the "
+         "camera at the selected bone. Triggerbot taps fire when your crosshair "
+         "rests on a zombie. Solo/offline only.");
     ImGui::TextUnformatted("Aim FOV (half-angle)");
     float fov = (float)cfg_.aimbot_fov;
     ImGui::SetNextItemWidth(form_avail());
@@ -1063,6 +1091,42 @@ void ModMenu::draw_aimbot_tab()
     ImGui::SetNextItemWidth(form_avail());
     if (ImGui::SliderFloat("##aimbot_smooth", &smooth, 0.02f, 1.0f, "%.2f")) {
         cfg_.aimbot_smoothing = smooth;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Lead prediction (target velocity)");
+    float lead = (float)cfg_.aimbot_lead_ms;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##aimbot_lead", &lead, 0.0f, 250.0f, "%.0f ms")) {
+        cfg_.aimbot_lead_ms = lead;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Humanisation jitter (0.00 = off)");
+    float jitter = (float)cfg_.aimbot_jitter;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##aimbot_jitter", &jitter, 0.0f, 5.0f, "%.2f deg")) {
+        cfg_.aimbot_jitter = jitter;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Triggerbot delay");
+    int trig_delay = cfg_.triggerbot_delay_ms;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderInt("##trigger_delay", &trig_delay, 0, 300, "%d ms")) {
+        cfg_.triggerbot_delay_ms = trig_delay;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Triggerbot chance");
+    int trig_chance = cfg_.triggerbot_chance;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderInt("##trigger_chance", &trig_chance, 1, 100, "%d%%")) {
+        cfg_.triggerbot_chance = trig_chance;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_vision(cfg_);
@@ -1095,6 +1159,14 @@ void ModMenu::draw_esp_tab()
         cfg_.esp_health = !cfg_.esp_health;
         config_save_vision(cfg_);
     }
+    if (lobby_row(cfg_.esp_health_bars ? "Health Bars: ON" : "Health Bars: OFF")) {
+        cfg_.esp_health_bars = !cfg_.esp_health_bars;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_names ? "Names: ON" : "Names: OFF")) {
+        cfg_.esp_names = !cfg_.esp_names;
+        config_save_vision(cfg_);
+    }
     if (lobby_row(cfg_.esp_distance ? "Distance Text: ON" : "Distance Text: OFF")) {
         cfg_.esp_distance = !cfg_.esp_distance;
         config_save_vision(cfg_);
@@ -1103,12 +1175,34 @@ void ModMenu::draw_esp_tab()
         cfg_.esp_snaplines = !cfg_.esp_snaplines;
         config_save_vision(cfg_);
     }
+    if (lobby_row(cfg_.esp_radar ? "Radar: ON" : "Radar: OFF")) {
+        cfg_.esp_radar = !cfg_.esp_radar;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_crosshair ? "Custom Crosshair: ON" : "Custom Crosshair: OFF")) {
+        cfg_.esp_crosshair = !cfg_.esp_crosshair;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_fov_circle ? "Aimbot FOV Circle: ON" : "Aimbot FOV Circle: OFF")) {
+        cfg_.esp_fov_circle = !cfg_.esp_fov_circle;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_fullbright ? "Fullbright: ON" : "Fullbright: OFF")) {
+        cfg_.esp_fullbright = !cfg_.esp_fullbright;
+        config_save_vision(cfg_);
+    }
+    if (lobby_row(cfg_.esp_nofog ? "Disable Fog: ON" : "Disable Fog: OFF")) {
+        cfg_.esp_nofog = !cfg_.esp_nofog;
+        config_save_vision(cfg_);
+    }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
     ImGui::Spacing();
-    note("Draws red target boxes, health, distance and optional snaplines over live "
-         "zombies. Shows while playing and while the lobby is open.");
+    note("Draws red target boxes, names, health text + bars, distance, optional "
+         "snaplines, a top-right radar of nearby zombies, an optional custom "
+         "crosshair and the aimbot FOV ring. Works while playing and with the "
+         "lobby open.");
     ImGui::TextUnformatted("Max ESP distance");
     float esp_m = (float)cfg_.esp_max_distance * 0.0254f;
     ImGui::SetNextItemWidth(form_avail());

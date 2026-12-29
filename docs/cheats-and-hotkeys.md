@@ -57,6 +57,10 @@ clickable so they can explain why the action is unavailable.
   read/write of the player points field (`player_ptr + 0xA0`, pointer
   resolved by pattern); the HUD updates immediately (verified: 500 → 10039).
   The **Points value** field below the rows feeds *Set Points To Value*.
+- **Player speed multiplier (g_speed)** slider (1.0x–3.0x, default 1.0x) —
+  writes the `g_speed` dvar (base captured live as 190; pattern-resolved
+  pointer variable `0x01C01810`). Verified live at 2.5x: dvar 475 and faster
+  movement measured from the player origin. Saved in `[player]`.
 - Status line: build profile, console bridge state and whether player offsets
   are verified.
 
@@ -175,14 +179,29 @@ clickable so they can explain why the action is unavailable.
 - **Aim Mode** — `ADS Only` (default: tracks while holding aim down sights:
   controller **LT** or **right mouse**) or `Always On`.
 - **Target Bone** — `Head` (default) or `Chest`.
+- **Target Priority** — cycles `Crosshair` (smallest angle to the crosshair),
+  `Nearest` (closest distance inside the cone) or `Lowest Health`.
+- **Triggerbot** — toggle; **Triggerbot delay** (0–300 ms) and
+  **Triggerbot chance** (1–100%) sliders below.
 - **Aim FOV** — half-angle cone around the crosshair (2–90°, default 25°).
-  A red ring shows the active cone while the aimbot is enabled.
+  The ring is controlled by **Aimbot FOV Circle** in the ESP tab.
 - **Max distance** — 1.5–75 m (default 30 m); farther zombies are ignored.
 - **Smoothing** — 0.02–1.00 per 60 Hz frame (default 0.50; 1.00 = instant).
-- Target selection scores every alive ET_ACTOR zombie inside the cone by
-  angular distance to the crosshair and smoothly steers the camera view
-  angles toward the chosen bone. The override is cleared while the lobby is
-  open or when idle in ADS-only mode.
+- **Lead prediction** — 0–250 ms; advances the aim point by the zombie's
+  tracked feet velocity × lead time (per-zombie velocity is computed in
+  `world.cpp` from consecutive frames).
+- **Humanisation jitter** — 0–5°; adds a small random yaw/pitch offset
+  refreshed every 90–170 ms so the lock is never perfectly robotic.
+- Target selection scores every alive ET_ACTOR zombie inside the cone and
+  smoothly steers the camera view angles toward the chosen bone. The override
+  is cleared while the lobby is open or when idle in ADS-only mode.
+- **Triggerbot mechanics**: when the crosshair rests within the zombie body's
+  angular half-width (min 0.55°, up to 3000 units), the overlay waits the
+  configured delay, rolls the chance percentage, then submits `+attack` and
+  releases it with `-attack` after 70 ms (90 ms cooldown between taps). It
+  uses Cbuf_AddText, so it works without synthesising mouse input. Verified
+  live without holding any mouse button: zombies took damage and died.
+  Limitation: it uses angular proximity only (no line-of-sight raycast yet).
 - Status line shows the hook state and the locked target index/angle/distance.
 
 ### ESP / Visuals
@@ -191,9 +210,21 @@ clickable so they can explain why the action is unavailable.
   does not need to be open) and while the lobby is open.
 - **Boxes** — 2D boxes projected from feet ↔ head bounding points.
 - **Health Text** — current health (e.g. `150 HP`) above each box.
+- **Health Bars** — vertical bar beside the box (health / max health).
+- **Names** — `Zombie`, or `Crawler` when the bounding-box height is under
+  46 units. (Solo Zombies has no other human players; hostiles are red.)
 - **Distance Text** — distance in metres below each box.
 - **Snaplines** — optional line from the bottom-centre of the screen.
+- **Radar** — custom top-right circular radar (1500-unit range) showing every
+  live zombie relative to the camera; player marker at the centre.
+- **Custom Crosshair** — green centre cross; works even with ESP disabled.
+- **Aimbot FOV Circle** — draw the aimbot cone ring around the crosshair.
+- **Fullbright** — console `r_fullbright 1/0` (verified live: scene fully lit).
+- **Disable Fog** — console `r_fog_disable 1/0` + `r_fog 0/1` (verified live).
 - **Max ESP distance** — 4–100 m (default 50 m).
+- The full requested feature checklist (what is done, feasible next, or needs
+  more engine research — chams, skeleton, pickups ESP, rapid fire, etc.) is in
+  `docs/feature-plan.md`.
 
 ### Hotkeys
 

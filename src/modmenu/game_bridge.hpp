@@ -75,6 +75,9 @@ public:
     void set_zombie_freeze(bool freeze) { memory_.set_zombie_freeze(freeze); }
     int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
 
+    /* g_speed dvar multiplier (1.0x .. 3.0x). */
+    void set_speed_multiplier(double mult) { memory_.set_speed_multiplier(mult); }
+
     /* Verified perk bits on the local client (same storage the engine's
      * setperk / hasperk script methods use). */
     bool perks_available() const { return memory_.perks_ready(); }

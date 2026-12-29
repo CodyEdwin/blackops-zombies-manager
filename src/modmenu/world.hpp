@@ -38,6 +38,7 @@ struct ZombieInfo {
     int health = 0;
     int max_health = 0;
     float distance = 0.0f; /* distance from the camera eye to the body centre */
+    Vec3 velocity;          /* units/second from the previous frame (prediction) */
 };
 
 struct WorldState {
@@ -93,6 +94,16 @@ private:
     uint32_t validated_count_ = 0;
     uint64_t validated_tick_ = 0;
     bool range_ok_ = false;
+
+    /* Previous feet positions per tracked zombie index for velocity/lead. */
+    struct VelocityTrack {
+        int index = -1;
+        Vec3 feet;
+    };
+    static const int kMaxVelocityTracks = 128;
+    VelocityTrack velocity_tracks_[128] = {};
+    int velocity_track_count_ = 0;
+    uint64_t last_update_tick_ = 0;
 
     WorldState state_;
 };

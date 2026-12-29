@@ -200,6 +200,12 @@ void ZMConfig::set_defaults()
     aimbot_fov = 20.0;
     aimbot_max_distance = 800.0;
     aimbot_smoothing = 0.35;
+    aimbot_target_mode = 0;
+    aimbot_lead_ms = 0.0;
+    aimbot_jitter = 0.0;
+    triggerbot_enabled = false;
+    triggerbot_delay_ms = 60;
+    triggerbot_chance = 100;
 
     esp_enabled = false;
     esp_boxes = true;
@@ -207,6 +213,15 @@ void ZMConfig::set_defaults()
     esp_distance = true;
     esp_snaplines = false;
     esp_max_distance = 1500.0;
+    esp_health_bars = true;
+    esp_names = true;
+    esp_radar = false;
+    esp_crosshair = false;
+    esp_fov_circle = true;
+    esp_fullbright = false;
+    esp_nofog = false;
+
+    player_speed_mult = 1.0;
 
     unlimited_ammo = false;
     magazine_size = 420;
@@ -326,6 +341,27 @@ bool config_load(ZMConfig &cfg)
                 cfg.aimbot_max_distance = clampd(std::atof(value.c_str()), 50.0, 3000.0);
             } else if (iequals(key, "aimbot_smoothing")) {
                 cfg.aimbot_smoothing = clampd(std::atof(value.c_str()), 0.02, 1.0);
+            } else if (iequals(key, "aimbot_target_mode")) {
+                int v = std::atoi(value.c_str());
+                if (v < 0) v = 0;
+                if (v > 2) v = 2;
+                cfg.aimbot_target_mode = v;
+            } else if (iequals(key, "aimbot_lead_ms")) {
+                cfg.aimbot_lead_ms = clampd(std::atof(value.c_str()), 0.0, 250.0);
+            } else if (iequals(key, "aimbot_jitter")) {
+                cfg.aimbot_jitter = clampd(std::atof(value.c_str()), 0.0, 5.0);
+            } else if (iequals(key, "triggerbot_enabled")) {
+                cfg.triggerbot_enabled = parse_bool(value, cfg.triggerbot_enabled);
+            } else if (iequals(key, "triggerbot_delay_ms")) {
+                int v = std::atoi(value.c_str());
+                if (v < 0) v = 0;
+                if (v > 300) v = 300;
+                cfg.triggerbot_delay_ms = v;
+            } else if (iequals(key, "triggerbot_chance")) {
+                int v = std::atoi(value.c_str());
+                if (v < 1) v = 1;
+                if (v > 100) v = 100;
+                cfg.triggerbot_chance = v;
             }
         } else if (section == "esp") {
             auto clampd = [](double v, double lo, double hi) {
@@ -343,6 +379,27 @@ bool config_load(ZMConfig &cfg)
                 cfg.esp_snaplines = parse_bool(value, cfg.esp_snaplines);
             } else if (iequals(key, "esp_max_distance")) {
                 cfg.esp_max_distance = clampd(std::atof(value.c_str()), 100.0, 4000.0);
+            } else if (iequals(key, "esp_health_bars")) {
+                cfg.esp_health_bars = parse_bool(value, cfg.esp_health_bars);
+            } else if (iequals(key, "esp_names")) {
+                cfg.esp_names = parse_bool(value, cfg.esp_names);
+            } else if (iequals(key, "esp_radar")) {
+                cfg.esp_radar = parse_bool(value, cfg.esp_radar);
+            } else if (iequals(key, "esp_crosshair")) {
+                cfg.esp_crosshair = parse_bool(value, cfg.esp_crosshair);
+            } else if (iequals(key, "esp_fov_circle")) {
+                cfg.esp_fov_circle = parse_bool(value, cfg.esp_fov_circle);
+            } else if (iequals(key, "esp_fullbright")) {
+                cfg.esp_fullbright = parse_bool(value, cfg.esp_fullbright);
+            } else if (iequals(key, "esp_nofog")) {
+                cfg.esp_nofog = parse_bool(value, cfg.esp_nofog);
+            }
+        } else if (section == "player") {
+            if (iequals(key, "player_speed_mult")) {
+                double v = std::atof(value.c_str());
+                if (v < 1.0) v = 1.0;
+                if (v > 3.0) v = 3.0;
+                cfg.player_speed_mult = v;
             }
         } else if (section == "weapons") {
             if (iequals(key, "unlimited_ammo")) {
@@ -403,6 +460,16 @@ bool config_save_vision(const ZMConfig &cfg)
     snprintf(fov, sizeof(fov), "%.1f", cfg.aimbot_fov);
     snprintf(aim_dist, sizeof(aim_dist), "%.0f", cfg.aimbot_max_distance);
     snprintf(smooth, sizeof(smooth), "%.2f", cfg.aimbot_smoothing);
+    char lead[32];
+    char jitter[32];
+    char trg_delay[16];
+    char trg_chance[16];
+    char trg_mode[16];
+    snprintf(lead, sizeof(lead), "%.0f", cfg.aimbot_lead_ms);
+    snprintf(jitter, sizeof(jitter), "%.2f", cfg.aimbot_jitter);
+    snprintf(trg_delay, sizeof(trg_delay), "%d", cfg.triggerbot_delay_ms);
+    snprintf(trg_chance, sizeof(trg_chance), "%d", cfg.triggerbot_chance);
+    snprintf(trg_mode, sizeof(trg_mode), "%d", cfg.aimbot_target_mode);
     snprintf(esp_dist, sizeof(esp_dist), "%.0f", cfg.esp_max_distance);
     bool ok = update_ini(cfg.path, "aimbot",
                          { { "aimbot_enabled", cfg.aimbot_enabled ? "1" : "0" },
@@ -410,15 +477,35 @@ bool config_save_vision(const ZMConfig &cfg)
                            { "aimbot_headshot", cfg.aimbot_head ? "1" : "0" },
                            { "aimbot_fov", fov },
                            { "aimbot_max_distance", aim_dist },
-                           { "aimbot_smoothing", smooth } });
+                           { "aimbot_smoothing", smooth },
+                           { "aimbot_target_mode", trg_mode },
+                           { "aimbot_lead_ms", lead },
+                           { "aimbot_jitter", jitter },
+                           { "triggerbot_enabled", cfg.triggerbot_enabled ? "1" : "0" },
+                           { "triggerbot_delay_ms", trg_delay },
+                           { "triggerbot_chance", trg_chance } });
     ok = update_ini(cfg.path, "esp",
                     { { "esp_enabled", cfg.esp_enabled ? "1" : "0" },
                       { "esp_boxes", cfg.esp_boxes ? "1" : "0" },
                       { "esp_health", cfg.esp_health ? "1" : "0" },
                       { "esp_distance", cfg.esp_distance ? "1" : "0" },
                       { "esp_snaplines", cfg.esp_snaplines ? "1" : "0" },
-                      { "esp_max_distance", esp_dist } }) && ok;
+                      { "esp_max_distance", esp_dist },
+                      { "esp_health_bars", cfg.esp_health_bars ? "1" : "0" },
+                      { "esp_names", cfg.esp_names ? "1" : "0" },
+                      { "esp_radar", cfg.esp_radar ? "1" : "0" },
+                      { "esp_crosshair", cfg.esp_crosshair ? "1" : "0" },
+                      { "esp_fov_circle", cfg.esp_fov_circle ? "1" : "0" },
+                      { "esp_fullbright", cfg.esp_fullbright ? "1" : "0" },
+                      { "esp_nofog", cfg.esp_nofog ? "1" : "0" } }) && ok;
     return ok;
+}
+
+bool config_save_player(const ZMConfig &cfg)
+{
+    char speed[32];
+    snprintf(speed, sizeof(speed), "%.2f", cfg.player_speed_mult);
+    return update_ini(cfg.path, "player", { { "player_speed_mult", speed } });
 }
 
 bool config_save_weapons(const ZMConfig &cfg)

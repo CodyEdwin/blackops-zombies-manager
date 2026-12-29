@@ -149,6 +149,11 @@ reports `Unavailable` instead of writing to a guess.
 | Damage multiplier hook | Installed at `G_Damage` `0x005405C0` (same pattern). | The first 8 bytes (`83 EC 10 57 8B 7C 24 18`: sub esp,0x10; push edi; mov edi,[esp+0x18]) are copied to a near trampoline that jumps back to `G_Damage+8`; the entry is patched with `E9 rel32` to a cdecl C handler. The handler scales `damage` only when `g_zm_damage.active`, the victim is inside `[g_entities, g_entities + 4096*0x34C)`, `attacker == player entity (g_entities[0])` and `damage <= 50,000,000` (so Kill All's 1e8 and incoming zombie hits pass through unchanged). Verified live at 8.60x: `Damage multiplier: zombie hit 14 -> 120 (8.60x)` and the zombie lost the scaled health. |
 | Health multiplier tuner | Per-frame over alive ET_ACTOR entities (`+0x184` health, `+0x188` max health). | Tracks up to 128 alive zombies by entity index with their unscaled `base_max`. Each frame writes `round(base_max * mult)` to max health and scales current health proportionally (`hp * target / max`, clamped 1..target). New zombies and late same-round spawns are picked up automatically; when Weaken Zombies sets 1/1 the slot is marked manual and is not rescaled while it holds. Verified live at 2.93x: round-1 zombies 150 → 440/440 (including mid-round spawns); Next Round at this multiplier compared scaled health (440 → 733 = 250 × 2.93) and left the next-round zombies alive. |
 
+| Player speed dvar `g_speed` | pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → pointer variable `0x01C01810` | `dvar_t *g = [0x01C01810]`; `g_speed` is an **int** dvar stored at `dvar + 0x18` (live base 190; struct: name ptr, default ptr, hash, flags, value). The overlay writes `round(190 × mult)` while the slider is above 1.0 and restores the base at 1.0. Verified live at 2.5x: value 475 and faster player movement. |
+| Fullbright / fog dvars | console commands via `Cbuf_AddText` | `r_fullbright 1/0`, `r_fog_disable 1/0`, `r_fog 0/1`. Verified live: scene fully lit with fog disabled when enabled from the ESP tab. |
+| Triggerbot fire commands | console commands via `Cbuf_AddText` | `+attack` / `-attack` toggle the engine attack button. Verified live: repeated taps fired the M1911 without any mouse button held (zombie 125 → 2 HP, ammo decreasing). |
+| Aimbot lead / jitter | Overlay-side (no engine change) | `world.cpp` tracks per-zombie feet velocity from consecutive frames; `aimbot.cpp` advances the target point by `velocity × lead_ms`. Jitter adds a random ±amp offset every 90–170 ms. |
+
 Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
 `g_entities` `0x01A796F8`, entity count `0x01C0314C`, cgame pointer variable
 `0x02FF5354` (refdef at `+0x8C100`), camera view struct at cgame `+0x8A364`
@@ -182,7 +187,7 @@ spawns by comparing zombie base max health (which strictly increases each
 round, capped at 1,000,000). The next round's first zombie has max health
 above the captured baseline; at that point clearing stops.
 
-## Current status in v0.1.7
+## Current status in v0.2.0
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -200,6 +205,13 @@ above the captured baseline; at that point clearing stops.
   the G_Damage hook), perks (grant all / individual / remove all with
   Juggernog health and Deadshot flag), Next Round via finishing the round,
   weapons via console.
-- **Still not implemented (honest menu notes, never guessed):** arbitrary
-  round-number writes, power-up spawning, stop-spawning, script HUD perk
-  icons, solo Quick Revive lives.
+- **Visual / aimbot suite (v0.2.0):** ESP names/health bars/radar/crosshair,
+  FOV circle toggle, fullbright + no-fog dvars, aimbot target priority / lead
+  prediction / humanisation jitter, triggerbot via `+attack`, `g_speed`
+  player speed multiplier — all verified live.
+- **Still not implemented (see `docs/feature-plan.md`):** arbitrary round
+  number writes, power-up spawning, stop-spawning, chams, skeleton ESP,
+  world/item ESP, raycast visibility, silent aim, rapid fire / recoil /
+  spread hooks, super jump / no fall damage / infinite sprint / melee range
+  dvars (candidates identified, untested), script HUD perk icons, solo Quick
+  Revive lives.

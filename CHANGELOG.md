@@ -4,6 +4,56 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.2.0] - 2026-12-28
+
+### Added — ESP / aimbot suite expansion, triggerbot, speed hack, fullbright
+
+- **ESP / Visuals** (`ESP` tab): new **Names** (`Zombie`, or `Crawler` when the
+  bounding-box height is under 46 units), **Health Bars** (vertical bar beside
+  each box), **Radar** (custom top-right circular radar showing all live
+  zombies within 1500 units relative to the camera), **Custom Crosshair**
+  (green centre cross, works with ESP off), and an **Aimbot FOV Circle**
+  toggle. Existing boxes, health text, distance, snaplines and max ESP
+  distance remain. All new options persist in `[esp]`.
+- **Fullbright** and **Disable Fog** toggles in the ESP tab submit
+  `r_fullbright 1/0` and `r_fog_disable 1/0` + `r_fog 0/1` through the Cbuf
+  bridge whenever the setting changes. Verified live: the game scene renders
+  fully lit with fog disabled.
+- **Aimbot** (`Aimbot` tab):
+  - **Target Priority** cycles Crosshair / Nearest / Lowest Health.
+  - **Lead prediction** slider (0–250 ms): `world.cpp` now tracks each
+    zombie's feet velocity from the previous frame; the aim point is advanced
+    by `velocity × lead`.
+  - **Humanisation jitter** slider (0–5°): random yaw/pitch offset refreshed
+    every 90–170 ms so locks are not perfectly robotic.
+  - **Triggerbot** toggle plus **delay** (0–300 ms) and **chance** (1–100%)
+    sliders: when the crosshair rests on a zombie (angular body-width
+    tolerance) it taps fire via the console bridge (`+attack` / `-attack`,
+    70 ms hold, 90 ms cooldown). Verified live with no mouse buttons held:
+    zombies took damage and died; combined with ADS aimbot it dropped a zombie
+    from 150 → 75 HP while locked.
+- **Player speed multiplier** (Player tab, 1.0x–3.0x): writes the engine's
+  `g_speed` dvar (pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → pointer
+  variable `0x01C01810`, int value at dvar `+0x18`, base captured live as
+  190). Verified live at 2.5x: dvar value 475 and faster movement measured
+  from the player origin. Persisted in new `[player] player_speed_mult`.
+- **`docs/feature-plan.md`**: full requested feature catalogue with status
+  for each item — done, next (feasible with existing offsets/dvars), research
+  (needs engine structures) and n/a in solo offline.
+- New overlay/aimbot config fields (`aimbot_target_mode`, `aimbot_lead_ms`,
+  `aimbot_jitter`, `triggerbot_enabled`, `triggerbot_delay_ms`,
+  `triggerbot_chance`, `esp_health_bars`, `esp_names`, `esp_radar`,
+  `esp_crosshair`, `esp_fov_circle`, `esp_fullbright`, `esp_nofog`,
+  `[player] player_speed_mult`) are parsed/serialized by the overlay, saved
+  surgically and round-tripped by the manager (new tests in
+  `tests/test_manager_core.c`).
+
+### Changed
+
+- Version bumped to v0.2.0.
+
+[0.2.0]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.2.0
+
 ## [0.1.7] - 2026-12-28
 
 ### Added — zombie health and damage multipliers

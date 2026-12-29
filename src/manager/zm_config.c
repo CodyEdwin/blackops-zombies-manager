@@ -83,6 +83,12 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->aimbot_fov = 20.0;
     cfg->aimbot_max_distance = 800.0;
     cfg->aimbot_smoothing = 0.35;
+    cfg->aimbot_target_mode = 0;
+    cfg->aimbot_lead_ms = 0.0;
+    cfg->aimbot_jitter = 0.0;
+    cfg->triggerbot_enabled = FALSE;
+    cfg->triggerbot_delay_ms = 60;
+    cfg->triggerbot_chance = 100;
 
     cfg->esp_enabled = FALSE;
     cfg->esp_boxes = TRUE;
@@ -90,6 +96,15 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->esp_distance = TRUE;
     cfg->esp_snaplines = FALSE;
     cfg->esp_max_distance = 1500.0;
+    cfg->esp_health_bars = TRUE;
+    cfg->esp_names = TRUE;
+    cfg->esp_radar = FALSE;
+    cfg->esp_crosshair = FALSE;
+    cfg->esp_fov_circle = TRUE;
+    cfg->esp_fullbright = FALSE;
+    cfg->esp_nofog = FALSE;
+
+    cfg->player_speed_mult = 1.0;
 
     cfg->unlimited_ammo = FALSE;
     cfg->magazine_size = 420;
@@ -224,6 +239,32 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
     } else if (strcmp(key, "aimbot_smoothing") == 0) {
         double v = parse_double_fallback(value, cfg->aimbot_smoothing);
         cfg->aimbot_smoothing = CLAMP(v, 0.02, 1.0);
+    } else if (strcmp(key, "aimbot_target_mode") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_target_mode);
+        int iv = (int)(v + 0.5);
+        if (iv < 0) iv = 0;
+        if (iv > 2) iv = 2;
+        cfg->aimbot_target_mode = iv;
+    } else if (strcmp(key, "aimbot_lead_ms") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_lead_ms);
+        cfg->aimbot_lead_ms = CLAMP(v, 0.0, 250.0);
+    } else if (strcmp(key, "aimbot_jitter") == 0) {
+        double v = parse_double_fallback(value, cfg->aimbot_jitter);
+        cfg->aimbot_jitter = CLAMP(v, 0.0, 5.0);
+    } else if (strcmp(key, "triggerbot_enabled") == 0) {
+        cfg->triggerbot_enabled = zm_config_parse_bool(value, cfg->triggerbot_enabled);
+    } else if (strcmp(key, "triggerbot_delay_ms") == 0) {
+        double v = parse_double_fallback(value, cfg->triggerbot_delay_ms);
+        int iv = (int)(v + 0.5);
+        if (iv < 0) iv = 0;
+        if (iv > 300) iv = 300;
+        cfg->triggerbot_delay_ms = iv;
+    } else if (strcmp(key, "triggerbot_chance") == 0) {
+        double v = parse_double_fallback(value, cfg->triggerbot_chance);
+        int iv = (int)(v + 0.5);
+        if (iv < 1) iv = 1;
+        if (iv > 100) iv = 100;
+        cfg->triggerbot_chance = iv;
     } else if (strcmp(key, "esp_enabled") == 0) {
         cfg->esp_enabled = zm_config_parse_bool(value, cfg->esp_enabled);
     } else if (strcmp(key, "esp_boxes") == 0) {
@@ -237,6 +278,23 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
     } else if (strcmp(key, "esp_max_distance") == 0) {
         double v = parse_double_fallback(value, cfg->esp_max_distance);
         cfg->esp_max_distance = CLAMP(v, 100.0, 4000.0);
+    } else if (strcmp(key, "esp_health_bars") == 0) {
+        cfg->esp_health_bars = zm_config_parse_bool(value, cfg->esp_health_bars);
+    } else if (strcmp(key, "esp_names") == 0) {
+        cfg->esp_names = zm_config_parse_bool(value, cfg->esp_names);
+    } else if (strcmp(key, "esp_radar") == 0) {
+        cfg->esp_radar = zm_config_parse_bool(value, cfg->esp_radar);
+    } else if (strcmp(key, "esp_crosshair") == 0) {
+        cfg->esp_crosshair = zm_config_parse_bool(value, cfg->esp_crosshair);
+    } else if (strcmp(key, "esp_fov_circle") == 0) {
+        cfg->esp_fov_circle = zm_config_parse_bool(value, cfg->esp_fov_circle);
+    } else if (strcmp(key, "esp_fullbright") == 0) {
+        cfg->esp_fullbright = zm_config_parse_bool(value, cfg->esp_fullbright);
+    } else if (strcmp(key, "esp_nofog") == 0) {
+        cfg->esp_nofog = zm_config_parse_bool(value, cfg->esp_nofog);
+    } else if (strcmp(key, "player_speed_mult") == 0) {
+        double v = parse_double_fallback(value, cfg->player_speed_mult);
+        cfg->player_speed_mult = CLAMP(v, 1.0, 3.0);
     } else if (strcmp(key, "unlimited_ammo") == 0) {
         cfg->unlimited_ammo = zm_config_parse_bool(value, cfg->unlimited_ammo);
     } else if (strcmp(key, "magazine_size") == 0) {
@@ -299,7 +357,8 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
         } else if (g_ascii_strcasecmp(section, "aimbot") == 0 ||
                    g_ascii_strcasecmp(section, "esp") == 0 ||
                    g_ascii_strcasecmp(section, "weapons") == 0 ||
-                   g_ascii_strcasecmp(section, "zombies") == 0) {
+                   g_ascii_strcasecmp(section, "zombies") == 0 ||
+                   g_ascii_strcasecmp(section, "player") == 0) {
             /* Aimbot/ESP/weapons/zombies keys are prefixed and share the
              * generic key/value handler with the other overlay settings. */
             apply_general(cfg, key, value);
@@ -344,7 +403,13 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "aimbot_headshot=%d\n", cfg->aimbot_headshot ? 1 : 0);
     g_string_append_printf(s, "aimbot_fov=%.1f\n", cfg->aimbot_fov);
     g_string_append_printf(s, "aimbot_max_distance=%.0f\n", cfg->aimbot_max_distance);
-    g_string_append_printf(s, "aimbot_smoothing=%.2f\n\n", cfg->aimbot_smoothing);
+    g_string_append_printf(s, "aimbot_smoothing=%.2f\n", cfg->aimbot_smoothing);
+    g_string_append_printf(s, "aimbot_target_mode=%d\n", cfg->aimbot_target_mode);
+    g_string_append_printf(s, "aimbot_lead_ms=%.0f\n", cfg->aimbot_lead_ms);
+    g_string_append_printf(s, "aimbot_jitter=%.2f\n", cfg->aimbot_jitter);
+    g_string_append_printf(s, "triggerbot_enabled=%d\n", cfg->triggerbot_enabled ? 1 : 0);
+    g_string_append_printf(s, "triggerbot_delay_ms=%d\n", cfg->triggerbot_delay_ms);
+    g_string_append_printf(s, "triggerbot_chance=%d\n\n", cfg->triggerbot_chance);
 
     g_string_append(s, "[esp]\n");
     g_string_append_printf(s, "esp_enabled=%d\n", cfg->esp_enabled ? 1 : 0);
@@ -352,7 +417,17 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "esp_health=%d\n", cfg->esp_health ? 1 : 0);
     g_string_append_printf(s, "esp_distance=%d\n", cfg->esp_distance ? 1 : 0);
     g_string_append_printf(s, "esp_snaplines=%d\n", cfg->esp_snaplines ? 1 : 0);
-    g_string_append_printf(s, "esp_max_distance=%.0f\n\n", cfg->esp_max_distance);
+    g_string_append_printf(s, "esp_max_distance=%.0f\n", cfg->esp_max_distance);
+    g_string_append_printf(s, "esp_health_bars=%d\n", cfg->esp_health_bars ? 1 : 0);
+    g_string_append_printf(s, "esp_names=%d\n", cfg->esp_names ? 1 : 0);
+    g_string_append_printf(s, "esp_radar=%d\n", cfg->esp_radar ? 1 : 0);
+    g_string_append_printf(s, "esp_crosshair=%d\n", cfg->esp_crosshair ? 1 : 0);
+    g_string_append_printf(s, "esp_fov_circle=%d\n", cfg->esp_fov_circle ? 1 : 0);
+    g_string_append_printf(s, "esp_fullbright=%d\n", cfg->esp_fullbright ? 1 : 0);
+    g_string_append_printf(s, "esp_nofog=%d\n\n", cfg->esp_nofog ? 1 : 0);
+
+    g_string_append(s, "[player]\n");
+    g_string_append_printf(s, "player_speed_mult=%.2f\n\n", cfg->player_speed_mult);
 
     g_string_append(s, "[weapons]\n");
     g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);

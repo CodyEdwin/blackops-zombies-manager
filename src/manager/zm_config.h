@@ -35,6 +35,12 @@ typedef struct ZmConfig {
     double   aimbot_fov;          /* 2 .. 90 degrees half-angle */
     double   aimbot_max_distance; /* 50 .. 3000 world units */
     double   aimbot_smoothing;    /* 0.02 .. 1.00 (1 = snap) */
+    int      aimbot_target_mode;  /* 0 crosshair, 1 nearest, 2 lowest HP */
+    double   aimbot_lead_ms;      /* 0 .. 250 ms velocity lead */
+    double   aimbot_jitter;       /* 0 .. 5 degrees humanisation */
+    gboolean triggerbot_enabled;
+    int      triggerbot_delay_ms; /* 0 .. 300 */
+    int      triggerbot_chance;   /* 1 .. 100 percent */
 
     /* [esp] (edited in the in-game ESP tab; persisted by the manager). */
     gboolean esp_enabled;
@@ -43,6 +49,16 @@ typedef struct ZmConfig {
     gboolean esp_distance;
     gboolean esp_snaplines;
     double   esp_max_distance;    /* 100 .. 4000 world units */
+    gboolean esp_health_bars;
+    gboolean esp_names;
+    gboolean esp_radar;
+    gboolean esp_crosshair;
+    gboolean esp_fov_circle;
+    gboolean esp_fullbright;
+    gboolean esp_nofog;
+
+    /* [player] movement tweaks. */
+    double   player_speed_mult;   /* 1.0 .. 3.0 */
 
     /* [weapons] unlimited ammo hook + magazine size override. */
     gboolean unlimited_ammo;

@@ -1,0 +1,96 @@
+# Feature Plan — Complete Modded-Lobby Feature Set
+
+This is the working plan for the requested full cheat suite, scoped to the
+project's **solo/offline Call of Duty: Black Ops Zombies** environment. In
+Zombies there are no other human players: the "enemies" are ET_ACTOR zombies,
+so player-oriented items (team, enemy weapons, server-side silent aim) map to
+zombie/offline equivalents or are intentionally out of scope.
+
+Legend: **[done]** shipped and live-verified; **[next]** designed and
+feasible with the existing hooks/offsets, not built yet; **[research]**
+requires an engine structure/function not mapped yet; **[n/a]** not
+applicable/not feasible in solo offline.
+
+## 1. ESP / Wallhack
+
+| Feature | Status | Notes / plan |
+|---------|--------|--------------|
+| 2D corner boxes | **[done]** | Feet → head-top projection (see `esp.cpp`), drawn through walls. |
+| Names | **[done]** | `Zombie` / `Crawler` (bounding-box height below 46 units). Solo has no player names; team is always hostile (red). |
+| Health text + health bars | **[done]** | `NNN HP` text and a vertical bar right of the box (health / max health). |
+| Distance | **[done]** | Metres (world units × 0.0254). |
+| Snaplines | **[done]** | Optional line from the bottom-centre of the screen. |
+| FOV circle | **[done]** | Aimbot FOV ring, toggleable in ESP tab. |
+| Custom crosshair | **[done]** | Green centre cross, toggleable in ESP tab; works with ESP off. |
+| Radar / minimap | **[done]** | Custom top-right circular radar (1500-unit range) built from the world snapshot; shows all live zombies relative to the camera. |
+| Fullbright | **[done]** | Console `r_fullbright 1/0` through the Cbuf bridge; verified live (scene fully lit). |
+| No fog | **[done]** | Console `r_fog_disable 1/0` + `r_fog 0/1`; verified live with fullbright. |
+| No sky | **[research]** | Candidate dvars `r_sky_intensity_factor0/1`; needs a live visual check before shipping a toggle. |
+| Weapons / pickups / objectives ESP | **[research]** | Requires identifying non-actor entities by classname/model (entity list currently filters ET_ACTOR only). Plan: read entity model/classname pointers, then draw ET_ITEM / script_model power-ups and parts. |
+| Grenade trajectory prediction | **[research]** | Needs grenade entity type + velocity (+ gravity dvar) and a world-to-screen polyline; defer until non-actor entity identification works. |
+| Skeleton ESP | **[research]** | Needs per-actor bone matrices/tag positions from the animation/AI structures; not mapped. |
+| Chams (material/depth recolour) | **[research]** | Requires a D3D9 `DrawIndexedPrimitives` / shader override (or depth-stencil pass) to recolour zombie draws; current overlay only hooks Present. Plan: detour the D3D9 draw call, swap pixel shader/constant for actor draws, two colours (visible vs occluded) via depth test. |
+
+## 2. Aimbot
+
+| Feature | Status | Notes / plan |
+|---------|--------|--------------|
+| Target selection | **[done]** | Target Priority cycles Crosshair angle / Nearest distance / Lowest health. |
+| Bone / hitbox selection | **[done]** | Head (68% of box height, face centre) or Chest (46%). |
+| FOV limit | **[done]** | Configurable half-angle 2–90°; red ring shows the cone. |
+| Smoothing | **[done]** | Per-60 Hz-normalised exponential smoothing 0.02–1.00. |
+| Humanisation | **[done]** | Jitter slider 0–5° adds a random offset refreshed every 90–170 ms. |
+| Keybind / hold vs toggle | **[done]** | ADS Only (hold LT / right mouse) vs Always On; triggerbot has its own toggle + hotkeyable state via config. |
+| Prediction / lead | **[done]** | Per-zombie feet velocity is tracked each frame in `world.cpp`; Lead slider 0–250 ms advances the aim point by `velocity × lead`. |
+| Triggerbot | **[done]** | Fires `+attack` / `-attack` through the Cbuf bridge when the crosshair rests on a zombie body (angular body-width tolerance); configurable delay 0–300 ms and chance 1–100%. Verified live without any mouse press. |
+| Burst control | **[next]** | Extend triggerbot with a burst count / inter-shot gap option; the 70 ms tap + 90 ms cooldown already approximates controlled taps. |
+| Visibility / raycast check | **[research]** | Needs an engine line trace function (or actor visibility flag) to avoid locking/shooting through walls; current triggerbot uses angular tolerance only. |
+| Silent aim / PSilent | **[n/a] / [research]** | "Server-side" hits do not exist in solo offline; closest feasible approach is an in-process bullet-trace/hit-registration hook — advanced, deferred. |
+
+## 3. Movement / Player
+
+| Feature | Status | Notes / plan |
+|---------|--------|--------------|
+| God mode | **[done]** | Console `god`. |
+| Noclip / fly | **[done]** | Console `noclip`. |
+| Teleport | **[done]** | 3 save slots + manual X/Y/Z; memory origin vector. |
+| Speed hack | **[done]** | `g_speed` dvar multiplier 1.0–3.0x (Player tab). Pattern-resolved pointer variable (`8B 0D 10 18 C0 01 …`); base captured from the live dvar (190). Verified live: 2.5x → dvar 475 and faster movement. |
+| Super jump / low gravity | **[next]** | Candidate dvar `bg_gravity` (set lower while held, restore 800); needs a live check and a toggle/slider. |
+| No fall damage | **[next]** | Candidate dvars `bg_fallDamageMinHeight` / `bg_fallDamageMaxHeight` (or low gravity); verify defaults before shipping. |
+| Infinite sprint | **[next]** | Candidate dvar `player_sprintUnlimited 1`; verify it exists and takes effect. |
+| Anti-flash / anti-stun | **[n/a]** | Zombies do not use flash/stun effects in solo. |
+| Teleport to enemy / waypoint | **[next]** | Can write the player origin to a zombie's feet + small offset using the existing entity snapshot; add a guarded action. |
+
+## 4. Weapons
+
+| Feature | Status | Notes / plan |
+|---------|--------|--------------|
+| Infinite ammo / no reload | **[done]** | Ammo clamp hook leaves the clip at Magazine Size after each shot; no reload is needed while Unlimited Ammo is on. |
+| Refill ammo | **[done]** | `give ammo`; verified 5/32 → 8/80. |
+| All weapons / Pack-a-Punch | **[done]** | Weapon list + custom id via `give`; starter/wonder packs. |
+| Weapon damage multiplier | **[done]** | Zombie damage multiplier 1–100x through the `G_Damage` hook. |
+| Rapid fire | **[research]** | Candidate dvar `cg_weaponCycleDelay`; needs live testing. Alternatively hook the weapon fire-cycle timer. |
+| No recoil / no spread / no sway | **[research]** | Weapon kick/spread values live in weapon definitions; plan a fire/kick function hook or per-weapon definition patch after mapping them. |
+| Knife / melee range | **[next]** | Candidate dvars `player_meleeRange`, `player_meleeWidth`, `player_bayonetRange`; verify defaults and effect. |
+| Infinite stamina | **[next]** | Same as Infinite sprint above (`player_sprintUnlimited`). |
+
+## 5. Deferred / out of scope in solo offline
+
+- Power-up spawning and Stop Spawning Zombies: both depend on map-specific
+  GSC script state (`level.flag["spawn_zombies"]`, power-up drop threads) that
+  is not reachable from a stable engine address.
+- Arbitrary `level.round_number` writes: map-dependent script-VM heap block;
+  Next Round finishes the round through real `G_Damage` kills instead.
+- Server-side anti-cheat evasion, "PSilent" in the networked sense, and
+  anything requiring other human players.
+
+## Implementation order for [next]/[research] items
+
+1. Live-test the candidate movement/melee/sprint dvars (`bg_gravity`,
+   `bg_fallDamage*`, `player_sprintUnlimited`, `player_meleeRange`, etc.) via
+   the existing Cbuf bridge and add toggles/sliders to the Player tab.
+2. Extend entity ESP to non-actor entities (pickups/power-ups, objectives)
+   once classname/model identification is mapped.
+3. Investigate an engine trace/visibility call for aimbot and triggerbot.
+4. Research D3D9 draw-call hooking for chams; skeleton via actor tag data.
+5. Weapon fire-cycle/recoil hooks (rapid fire, no recoil/spread/sway).
