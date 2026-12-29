@@ -647,6 +647,27 @@ ActionResult Cheats::teleport_to_slot(int slot)
     return { true, msg };
 }
 
+ActionResult Cheats::teleport_to_zombie()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    if (!bridge_->position_available()) {
+        return unavailable("Teleport to zombie");
+    }
+    float target[3] = {};
+    if (!bridge_->nearest_zombie_position(target)) {
+        return { true, "No living zombies to teleport to" };
+    }
+    if (!bridge_->write_position(target)) {
+        return { false, "Failed to write local player position" };
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Teleported to nearest zombie (%.0f, %.0f, %.0f)",
+             target[0], target[1], target[2]);
+    return { true, msg };
+}
+
 /* ------------------------------------------------------------------------- */
 /* Hotkey dispatcher                                                         */
 /* ------------------------------------------------------------------------- */

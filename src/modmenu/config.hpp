@@ -53,8 +53,13 @@ struct ZMConfig {
     bool        esp_fullbright = false;
     bool        esp_nofog = false;
 
-    /* [player] movement tweaks. */
-    double      player_speed_mult = 1.0; /* 1.0 .. 3.0 (g_speed multiplier) */
+    /* [player] movement / weapon tunables. */
+    double      player_speed_mult = 1.0;    /* 1.0 .. 3.0 (g_speed multiplier) */
+    bool        player_no_fall_damage = false;
+    bool        player_infinite_sprint = false;
+    double      player_melee_mult = 1.0;    /* 1.0 .. 5.0 (melee range scale) */
+    bool        player_no_recoil = false;
+    bool        player_no_sway = false;
 
     /* [weapons] unlimited ammo hook + magazine size override (Collection
      * Edition ammo clamp hook). */

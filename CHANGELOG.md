@@ -4,6 +4,55 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.2.1] - 2026-12-28
+
+### Added — player tunables (each with its own toggle/slider)
+
+- **Player tab** new toggles/sliders, all persisted in `[player]` and saved
+  surgically on change:
+  - **Infinite Sprint** toggle → `player_sprintUnlimited` (0/1).
+  - **No Fall Damage** toggle → sets `bg_fallDamageMinHeight` and
+    `bg_fallDamageMaxHeight` to 100000 (restores the captured 128 / 350).
+  - **No Recoil** toggle → `bg_viewKickScale` 0.0 (restores 0.20).
+  - **No Weapon Sway** toggle → `anim_disableWeaponSway` 1 (restores 0).
+  - **Melee range multiplier** slider 1.0x–5.0x → scales `player_meleeRange`
+    (64) and `player_bayonetRange` (85).
+  - **Player speed multiplier** slider from v0.2.0 stays (`g_speed`).
+- **Teleport tab**: new **Teleport To Nearest Zombie** row — finds the closest
+  live ET_ACTOR from the entity array and writes the player origin 32 units
+  toward the player from its feet (uses the verified position write path).
+- **Runtime dvar resolver** (`memory_cheats.cpp`): locates `dvar_t` structs by
+  finding the dvar name string in the module and scanning writable memory for
+  a pointer to it, validating name/default/hash/type/value fields. Resolved
+  once lazily on first use and logged:
+  `Tunables: dvars resolved (melee=64.0 bayonet=85.0 fall=128/350 kick=0.20 fog=1)`.
+  Every frame the live dvar value is compared with the desired target and
+  rewritten if different, so resets during map load are re-applied; turning a
+  toggle off restores the captured base value.
+- **Disable Fog** now writes the `r_fog` dvar directly (0 = off, base 1);
+  the previous `r_fog_disable` console command was not a registered dvar and
+  has been removed. Fullbright remains the verified console command.
+- Verified live dvar values after enabling: `player_sprintUnlimited=1`,
+  `player_meleeRange=192`, `player_bayonetRange=255`,
+  `bg_fallDamageMinHeight/MaxHeight=100000`, `bg_viewKickScale=0.0`,
+  `anim_disableWeaponSway=1`, `r_fog=0`; defaults restored on reset.
+- Manager config struct/serialization/tests extended for the new `[player]`
+  keys.
+
+### Researched — super jump
+
+- Located and live-tested `jump_height` (float 39.0) and `bg_gravity`
+  (float 800.0): writing `jump_height` 117 or 500, or `bg_gravity` 280, left
+  the measured jump rise at ~39–40 units (the player jump reads a cached or
+  different value). No super-jump toggle was shipped; it is tracked in
+  `docs/feature-plan.md` as research (needs a movement/jump code hook).
+
+### Changed
+
+- Version bumped to v0.2.1.
+
+[0.2.1]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.2.1
+
 ## [0.2.0] - 2026-12-28
 
 ### Added — ESP / aimbot suite expansion, triggerbot, speed hack, fullbright

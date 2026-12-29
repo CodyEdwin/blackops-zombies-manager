@@ -90,6 +90,21 @@ public:
     bool speed_ready() const { return speed_ptr_var_ != 0; }
     void set_speed_multiplier(double mult);
 
+    /* ---- Dvar-backed tunables (resolved lazily on first use) ----
+     * player_sprintUnlimited, player_meleeRange/bayonetRange,
+     * bg_fallDamageMin/MaxHeight, bg_viewKickScale, anim_disableWeaponSway
+     * and r_fog. Each frame the live dvar value is compared with the desired
+     * target (so engine resets during map load are re-applied); turning a
+     * toggle off restores the captured base value. */
+    bool dvars_ready() const { return dvar_resolved_; }
+    void apply_dvar_tunables(bool no_fall_damage, bool infinite_sprint,
+                             double melee_mult, bool no_recoil, bool no_sway,
+                             bool no_fog);
+
+    /* Nearest alive zombie position (for teleport-to-zombie), offset slightly
+     * toward the player so the player does not spawn inside the model. */
+    bool nearest_zombie_position(float out[3]) const;
+
     /* ---- Multipliers (per-frame from the Present hook) ---- */
     /* Scales damage dealt by the player entity to ET_ACTOR zombies via the
      * in-process G_Damage hook. Slider range 1.0x .. 100.0x. */
@@ -118,6 +133,18 @@ private:
     uintptr_t entity_count_ = 0;
     uintptr_t speed_ptr_var_ = 0; /* static dvar pointer variable for g_speed */
     int speed_base_ = 0;          /* original g_speed value (captured lazily) */
+
+    /* Lazy dvar resolver state (see apply_dvar_tunables). */
+    static const int kDvarCount = 8;
+    uintptr_t dvar_addr_[8] = {};
+    float dvar_base_f_[8] = {};
+    int dvar_base_i_[8] = {};
+    float dvar_applied_f_[8] = {};
+    int dvar_applied_i_[8] = {};
+    bool dvar_resolved_ = false;
+    bool dvar_attempted_ = false;
+    uint64_t dvar_last_attempt_ = 0;
+    void ensure_dvars_resolved();
 
     uintptr_t ammo_site_ = 0;
     void *ammo_trampoline_ = nullptr;

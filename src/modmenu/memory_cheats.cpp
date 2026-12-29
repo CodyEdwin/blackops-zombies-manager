@@ -78,6 +78,37 @@ const char *const kGDamagePattern =
  * movement speed dvar (int value at dvar + 0x18; default 190). */
 const char *const kSpeedPattern = "8B 0D 10 18 C0 01 F3 0F 2A 49 18";
 
+/* Dvar-backed tunables. dvar_t layout (verified on the Collection Edition
+ * build): +0x00 name string ptr, +0x04 default value string ptr, +0x08 hash,
+ * +0x0C flags, +0x10 type (0 int/bool, 1 float, 5 enum/int), +0x14 pad,
+ * +0x18 value. The dvar structs live in a heap pool, so they are located at
+ * runtime by finding the name string in .rdata and then scanning writable
+ * memory for a pointer to that string whose struct validates. */
+struct DvarDef {
+    const char *name;
+    int type; /* 0 int/bool, 1 float */
+};
+enum DvarSlot {
+    kDvSprintUnlimited = 0,
+    kDvMeleeRange,
+    kDvBayonetRange,
+    kDvFallMin,
+    kDvFallMax,
+    kDvViewKick,
+    kDvWeaponSway,
+    kDvRFog,
+};
+const DvarDef kDvarDefs[8] = {
+    { "player_sprintUnlimited", 0 },
+    { "player_meleeRange", 1 },
+    { "player_bayonetRange", 1 },
+    { "bg_fallDamageMinHeight", 1 },
+    { "bg_fallDamageMaxHeight", 1 },
+    { "bg_viewKickScale", 1 },
+    { "anim_disableWeaponSway", 0 },
+    { "r_fog", 0 },
+};
+
 constexpr uint32_t kPointsOffset = 0xA0;
 constexpr uint32_t kPlayerOriginOffset = 0x24;
 constexpr uint32_t kEntitySize = 0x34C;
@@ -295,6 +326,16 @@ bool MemoryCheats::resolve()
     entity_count_ = 0;
     speed_ptr_var_ = 0;
     speed_base_ = 0;
+    dvar_resolved_ = false;
+    dvar_attempted_ = false;
+    dvar_last_attempt_ = 0;
+    for (int i = 0; i < kDvarCount; ++i) {
+        dvar_addr_[i] = 0;
+        dvar_base_f_[i] = 0.0f;
+        dvar_base_i_[i] = 0;
+        dvar_applied_f_[i] = 0.0f;
+        dvar_applied_i_[i] = 0;
+    }
     g_damage_ = nullptr;
     damage_orig_ = nullptr;
     damage_hook_ok_ = false;
@@ -642,6 +683,261 @@ bool MemoryCheats::remove_all_perks()
 /* ------------------------------------------------------------------------- */
 /* Multipliers                                                                */
 /* ------------------------------------------------------------------------- */
+
+void MemoryCheats::ensure_dvars_resolved()
+{
+    if (dvar_resolved_) {
+        return;
+    }
+    const uint64_t now = GetTickCount64();
+    if (dvar_attempted_ && now - dvar_last_attempt_ < 3000) {
+        return;
+    }
+    dvar_attempted_ = true;
+    dvar_last_attempt_ = now;
+
+    uintptr_t name_vas[kDvarCount] = {};
+    for (int i = 0; i < kDvarCount; ++i) {
+        if (dvar_addr_[i] != 0) {
+            continue;
+        }
+        char pat[160];
+        size_t o = 0;
+        for (const char *p = kDvarDefs[i].name; *p != '\0' && o + 4 < sizeof(pat); ++p) {
+            o += (size_t)std::snprintf(pat + o, sizeof(pat) - o, "%02X ", (unsigned char)*p);
+        }
+        std::snprintf(pat + o, sizeof(pat) - o, "00");
+        name_vas[i] = mem::pattern_scan(pat);
+    }
+
+    /* Dvar structs are heap-allocated in the engine's writable pool. Scan
+     * committed writable regions for a pointer to each name string and
+     * validate the dvar_t fields before accepting it. */
+    const uint32_t min_mod = 0x400000u;
+    const uint32_t max_mod = 0xBDF000u;
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    uintptr_t cursor = (uintptr_t)si.lpMinimumApplicationAddress;
+    const uintptr_t limit = (uintptr_t)si.lpMaximumApplicationAddress;
+    while (cursor < limit) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (VirtualQuery((LPCVOID)cursor, &mbi, sizeof(mbi)) == 0) {
+            break;
+        }
+        const uintptr_t base = (uintptr_t)mbi.BaseAddress;
+        const uintptr_t end = base + mbi.RegionSize;
+        const DWORD prot = mbi.Protect;
+        const bool writable = (prot & (PAGE_READWRITE | PAGE_WRITECOPY |
+                                       PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+        if (mbi.State == MEM_COMMIT && writable && (prot & PAGE_GUARD) == 0 &&
+            mbi.RegionSize >= 4 && mbi.RegionSize <= 0x20000000u) {
+            const uint32_t *p = reinterpret_cast<const uint32_t *>(base);
+            const size_t dwords = (size_t)mbi.RegionSize / 4;
+            for (size_t k = 0; k < dwords; ++k) {
+                const uint32_t v = p[k];
+                if (v < min_mod || v >= max_mod) {
+                    continue;
+                }
+                for (int i = 0; i < kDvarCount; ++i) {
+                    if (dvar_addr_[i] != 0 || name_vas[i] == 0 || (uintptr_t)v != name_vas[i]) {
+                        continue;
+                    }
+                    const uintptr_t cand = base + k * 4;
+                    uint32_t defstr = 0, hash = 0, flags = 0, type = 0, pad = 0;
+                    if (!mem::read(cand + 4, defstr) || !mem::read(cand + 8, hash) ||
+                        !mem::read(cand + 0xC, flags) || !mem::read(cand + 0x10, type) ||
+                        !mem::read(cand + 0x14, pad)) {
+                        continue;
+                    }
+                    (void)flags;
+                    if ((int)type != kDvarDefs[i].type || pad != 0 || hash == 0) {
+                        continue;
+                    }
+                    if (defstr < min_mod || defstr >= max_mod) {
+                        continue;
+                    }
+                    if (kDvarDefs[i].type == 1) {
+                        float fv = 0.0f;
+                        if (!mem::read(cand + 0x18, fv) || !std::isfinite(fv)) {
+                            continue;
+                        }
+                        bool okv = true;
+                        switch (i) {
+                        case kDvMeleeRange:
+                        case kDvBayonetRange:
+                            okv = fv >= 1.0f && fv < 10000.0f;
+                            break;
+                        case kDvFallMin:
+                        case kDvFallMax:
+                            okv = fv >= 1.0f && fv < 10000000.0f;
+                            break;
+                        case kDvViewKick:
+                            okv = fv >= 0.0f && fv < 100.0f;
+                            break;
+                        default:
+                            break;
+                        }
+                        if (!okv) {
+                            continue;
+                        }
+                        dvar_addr_[i] = cand;
+                        dvar_base_f_[i] = fv;
+                        dvar_applied_f_[i] = fv;
+                    } else {
+                        int32_t iv = 0;
+                        if (!mem::read(cand + 0x18, iv)) {
+                            continue;
+                        }
+                        if ((i == kDvSprintUnlimited || i == kDvWeaponSway || i == kDvRFog) &&
+                            (iv < 0 || iv > 1)) {
+                            continue;
+                        }
+                        dvar_addr_[i] = cand;
+                        dvar_base_i_[i] = (int)iv;
+                        dvar_applied_i_[i] = (int)iv;
+                    }
+                    break;
+                }
+            }
+        }
+        if (end <= cursor) {
+            break;
+        }
+        cursor = end;
+    }
+
+    bool all = true;
+    for (int i = 0; i < kDvarCount; ++i) {
+        if (dvar_addr_[i] == 0) {
+            all = false;
+        }
+    }
+    dvar_resolved_ = all;
+    if (all) {
+        ZM_LOG_INFO("Tunables: dvars resolved (melee=%.1f bayonet=%.1f fall=%.0f/%.0f kick=%.2f fog=%d)",
+                    dvar_base_f_[kDvMeleeRange],
+                    dvar_base_f_[kDvBayonetRange], dvar_base_f_[kDvFallMin],
+                    dvar_base_f_[kDvFallMax], dvar_base_f_[kDvViewKick],
+                    dvar_base_i_[kDvRFog]);
+    } else {
+        ZM_LOG_WARN("Tunables: dvar resolution incomplete; retrying");
+    }
+}
+
+void MemoryCheats::apply_dvar_tunables(bool no_fall_damage, bool infinite_sprint,
+                                       double melee_mult, bool no_recoil,
+                                       bool no_sway, bool no_fog)
+{
+    if (melee_mult < 1.0) {
+        melee_mult = 1.0;
+    }
+    if (melee_mult > 5.0) {
+        melee_mult = 5.0;
+    }
+    const bool any = no_fall_damage || infinite_sprint || melee_mult > 1.001 ||
+                     no_recoil || no_sway || no_fog;
+    if (!any && !dvar_resolved_) {
+        return; /* nothing requested and nothing to restore */
+    }
+    if (!dvar_resolved_) {
+        ensure_dvars_resolved();
+    }
+    if (!dvar_resolved_) {
+        return;
+    }
+
+    /* Always compare against the live dvar value (not just our last write):
+     * the engine can reset dvars while a map loads after we first applied
+     * them, in which case the next frame must re-apply the requested value. */
+    auto set_float = [&](int slot, float target) {
+        if (!std::isfinite(target)) {
+            return;
+        }
+        float cur = 0.0f;
+        if (mem::read(dvar_addr_[slot] + 0x18, cur) && cur == target) {
+            return;
+        }
+        if (mem::write(dvar_addr_[slot] + 0x18, target)) {
+            dvar_applied_f_[slot] = target;
+        }
+    };
+    auto set_int = [&](int slot, int target) {
+        int32_t cur = 0;
+        if (mem::read(dvar_addr_[slot] + 0x18, cur) && cur == target) {
+            return;
+        }
+        int32_t v = target;
+        if (mem::write(dvar_addr_[slot] + 0x18, v)) {
+            dvar_applied_i_[slot] = target;
+        }
+    };
+
+    set_int(kDvSprintUnlimited, infinite_sprint ? 1 : dvar_base_i_[kDvSprintUnlimited]);
+    set_float(kDvMeleeRange, (float)(dvar_base_f_[kDvMeleeRange] * melee_mult));
+    set_float(kDvBayonetRange, (float)(dvar_base_f_[kDvBayonetRange] * melee_mult));
+    set_float(kDvFallMin, no_fall_damage ? 100000.0f : dvar_base_f_[kDvFallMin]);
+    set_float(kDvFallMax, no_fall_damage ? 100000.0f : dvar_base_f_[kDvFallMax]);
+    set_float(kDvViewKick, no_recoil ? 0.0f : dvar_base_f_[kDvViewKick]);
+    set_int(kDvWeaponSway, no_sway ? 1 : dvar_base_i_[kDvWeaponSway]);
+    set_int(kDvRFog, no_fog ? 0 : dvar_base_i_[kDvRFog]);
+}
+
+bool MemoryCheats::nearest_zombie_position(float out[3]) const
+{
+    if (!zombie_ready() || out == nullptr) {
+        return false;
+    }
+    float ppos[3] = { 0.0f, 0.0f, 0.0f };
+    if (!read_position(ppos)) {
+        return false;
+    }
+    uint32_t count = 0;
+    if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
+        return false;
+    }
+    if (!mem::is_readable(entity_list_, (size_t)count * kEntitySize)) {
+        return false;
+    }
+    const uint8_t *base = reinterpret_cast<const uint8_t *>(entity_list_);
+    float best[3] = { 0.0f, 0.0f, 0.0f };
+    float best_d = 1.0e30f;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *ent = base + (size_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t health = 0;
+        std::memcpy(&type, ent + kEntityType, sizeof(type));
+        std::memcpy(&health, ent + kEntityHealth, sizeof(health));
+        if (type != kEntityTypeActor || health <= 0) {
+            continue;
+        }
+        float feet[3];
+        std::memcpy(feet, ent + kEntityPos1, sizeof(feet));
+        if (!std::isfinite(feet[0]) || !std::isfinite(feet[1]) || !std::isfinite(feet[2])) {
+            continue;
+        }
+        const float dx = feet[0] - ppos[0];
+        const float dy = feet[1] - ppos[1];
+        const float dz = feet[2] - ppos[2];
+        const float d = dx * dx + dy * dy + dz * dz;
+        if (d < best_d) {
+            best_d = d;
+            std::memcpy(best, feet, sizeof(best));
+        }
+    }
+    if (best_d >= 1.0e29f) {
+        return false;
+    }
+    /* Offset 32 units toward the player so we do not land inside the model. */
+    const float dx = ppos[0] - best[0];
+    const float dy = ppos[1] - best[1];
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len > 1.0f) {
+        best[0] += dx / len * 32.0f;
+        best[1] += dy / len * 32.0f;
+    }
+    std::memcpy(out, best, sizeof(best));
+    return true;
+}
 
 void MemoryCheats::set_speed_multiplier(double mult)
 {

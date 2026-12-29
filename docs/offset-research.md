@@ -152,6 +152,8 @@ reports `Unavailable` instead of writing to a guess.
 | Player speed dvar `g_speed` | pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → pointer variable `0x01C01810` | `dvar_t *g = [0x01C01810]`; `g_speed` is an **int** dvar stored at `dvar + 0x18` (live base 190; struct: name ptr, default ptr, hash, flags, value). The overlay writes `round(190 × mult)` while the slider is above 1.0 and restores the base at 1.0. Verified live at 2.5x: value 475 and faster player movement. |
 | Fullbright / fog dvars | console commands via `Cbuf_AddText` | `r_fullbright 1/0`, `r_fog_disable 1/0`, `r_fog 0/1`. Verified live: scene fully lit with fog disabled when enabled from the ESP tab. |
 | Triggerbot fire commands | console commands via `Cbuf_AddText` | `+attack` / `-attack` toggle the engine attack button. Verified live: repeated taps fired the M1911 without any mouse button held (zombie 125 → 2 HP, ammo decreasing). |
+| Dvar tunables (v0.2.1) | `dvar_t` layout: `+0x00` name ptr, `+0x04` default string ptr, `+0x08` hash, `+0x0C` flags, `+0x10` type (0 int/bool, 1 float, 5 enum/int), `+0x18` value. Resolver finds each name string in the module via pattern scan, scans writable memory for a pointer to that string, and validates the struct (default ptr in module, nonzero hash, matching type, padded zero, value range) before accepting it. | Resolved `player_sprintUnlimited` (0, type 0), `player_meleeRange` (64.0), `player_bayonetRange` (85.0), `bg_fallDamageMinHeight` (128.0), `bg_fallDamageMaxHeight` (350.0), `bg_viewKickScale` (0.20), `anim_disableWeaponSway` (0), `r_fog` (1). Values verified live after enabling: 1, 192, 255, 100000, 100000, 0.0, 1, 0. Each frame compares the live value with the target and rewrites if different (engine resets during map load are re-applied); turning a toggle off restores the captured base. |
+| Super jump research | `jump_height` dvar (float 39.0, registered into static pointer `0x00BCAE58`) and `bg_gravity` (float 800.0). | Writing `jump_height` to 117 or 500, or `bg_gravity` to 280, left the measured jump rise at ~39–40 units (sampled player origin Z). Player jump reads cached/other state; requires a movement/jump hook — no super-jump slider shipped. |
 | Aimbot lead / jitter | Overlay-side (no engine change) | `world.cpp` tracks per-zombie feet velocity from consecutive frames; `aimbot.cpp` advances the target point by `velocity × lead_ms`. Jitter adds a random ±amp offset every 90–170 ms. |
 
 Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
@@ -187,7 +189,7 @@ spawns by comparing zombie base max health (which strictly increases each
 round, capped at 1,000,000). The next round's first zombie has max health
 above the captured baseline; at that point clearing stops.
 
-## Current status in v0.2.0
+## Current status in v0.2.1
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -209,9 +211,11 @@ above the captured baseline; at that point clearing stops.
   FOV circle toggle, fullbright + no-fog dvars, aimbot target priority / lead
   prediction / humanisation jitter, triggerbot via `+attack`, `g_speed`
   player speed multiplier — all verified live.
+- **Player tunables (v0.2.1):** Infinite Sprint, No Fall Damage, No Recoil,
+  No Weapon Sway, Melee Range multiplier (and `g_speed` speed multiplier)
+  through the runtime dvar resolver; Teleport To Nearest Zombie. Dvar writes
+  verified live; super jump researched and deferred (see table).
 - **Still not implemented (see `docs/feature-plan.md`):** arbitrary round
   number writes, power-up spawning, stop-spawning, chams, skeleton ESP,
-  world/item ESP, raycast visibility, silent aim, rapid fire / recoil /
-  spread hooks, super jump / no fall damage / infinite sprint / melee range
-  dvars (candidates identified, untested), script HUD perk icons, solo Quick
-  Revive lives.
+  world/item ESP, raycast visibility, silent aim, super jump, rapid fire /
+  spread hooks, script HUD perk icons, solo Quick Revive lives.

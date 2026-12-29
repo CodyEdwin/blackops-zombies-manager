@@ -24,7 +24,7 @@ applicable/not feasible in solo offline.
 | Custom crosshair | **[done]** | Green centre cross, toggleable in ESP tab; works with ESP off. |
 | Radar / minimap | **[done]** | Custom top-right circular radar (1500-unit range) built from the world snapshot; shows all live zombies relative to the camera. |
 | Fullbright | **[done]** | Console `r_fullbright 1/0` through the Cbuf bridge; verified live (scene fully lit). |
-| No fog | **[done]** | Console `r_fog_disable 1/0` + `r_fog 0/1`; verified live with fullbright. |
+| No fog | **[done]** | Writes the `r_fog` dvar directly (0 = off, base 1) via the runtime dvar resolver; verified dvar value. |
 | No sky | **[research]** | Candidate dvars `r_sky_intensity_factor0/1`; needs a live visual check before shipping a toggle. |
 | Weapons / pickups / objectives ESP | **[research]** | Requires identifying non-actor entities by classname/model (entity list currently filters ET_ACTOR only). Plan: read entity model/classname pointers, then draw ET_ITEM / script_model power-ups and parts. |
 | Grenade trajectory prediction | **[research]** | Needs grenade entity type + velocity (+ gravity dvar) and a world-to-screen polyline; defer until non-actor entity identification works. |
@@ -55,11 +55,14 @@ applicable/not feasible in solo offline.
 | Noclip / fly | **[done]** | Console `noclip`. |
 | Teleport | **[done]** | 3 save slots + manual X/Y/Z; memory origin vector. |
 | Speed hack | **[done]** | `g_speed` dvar multiplier 1.0–3.0x (Player tab). Pattern-resolved pointer variable (`8B 0D 10 18 C0 01 …`); base captured from the live dvar (190). Verified live: 2.5x → dvar 475 and faster movement. |
-| Super jump / low gravity | **[next]** | Candidate dvar `bg_gravity` (set lower while held, restore 800); needs a live check and a toggle/slider. |
-| No fall damage | **[next]** | Candidate dvars `bg_fallDamageMinHeight` / `bg_fallDamageMaxHeight` (or low gravity); verify defaults before shipping. |
-| Infinite sprint | **[next]** | Candidate dvar `player_sprintUnlimited 1`; verify it exists and takes effect. |
+| Jump height / gravity | **[research]** | `jump_height` (39.0) and `bg_gravity` (800.0) were located and written live (117, 500 and 280), but the measured jump rise stayed ~39–40 units; the player jump uses cached/other state. Needs a movement/jump function hook. |
+| No fall damage | **[done]** | Toggle in Player tab sets `bg_fallDamageMinHeight` / `bg_fallDamageMaxHeight` to 100000 and restores 128 / 350; dvar writes verified live. |
+| Infinite sprint | **[done]** | Toggle in Player tab sets `player_sprintUnlimited` 1 / 0; dvar value verified live. |
 | Anti-flash / anti-stun | **[n/a]** | Zombies do not use flash/stun effects in solo. |
-| Teleport to enemy / waypoint | **[next]** | Can write the player origin to a zombie's feet + small offset using the existing entity snapshot; add a guarded action. |
+| Teleport to enemy / waypoint | **[done]** | **Teleport To Nearest Zombie** row in the Teleport tab: finds the closest live ET_ACTOR in the entity snapshot and writes the player origin 32 units toward the player from its feet (uses the verified position write). |
+| No recoil | **[done]** | Toggle in Player tab sets `bg_viewKickScale` to 0.0 and restores 0.20; dvar value verified live. |
+| No weapon sway | **[done]** | Toggle in Player tab sets `anim_disableWeaponSway` to 1 and restores 0; dvar value verified live. |
+| Low gravity / world physics | **[next]** | `bg_gravity` can be added as its own slider; its effect on bullets/ragdolls/fall speed was not measured yet. |
 
 ## 4. Weapons
 
@@ -70,9 +73,11 @@ applicable/not feasible in solo offline.
 | All weapons / Pack-a-Punch | **[done]** | Weapon list + custom id via `give`; starter/wonder packs. |
 | Weapon damage multiplier | **[done]** | Zombie damage multiplier 1–100x through the `G_Damage` hook. |
 | Rapid fire | **[research]** | Candidate dvar `cg_weaponCycleDelay`; needs live testing. Alternatively hook the weapon fire-cycle timer. |
-| No recoil / no spread / no sway | **[research]** | Weapon kick/spread values live in weapon definitions; plan a fire/kick function hook or per-weapon definition patch after mapping them. |
-| Knife / melee range | **[next]** | Candidate dvars `player_meleeRange`, `player_meleeWidth`, `player_bayonetRange`; verify defaults and effect. |
-| Infinite stamina | **[next]** | Same as Infinite sprint above (`player_sprintUnlimited`). |
+| No recoil | **[done]** | `bg_viewKickScale` toggle in Player tab (0.0 vs 0.20); dvar verified live. |
+| No weapon sway | **[done]** | `anim_disableWeaponSway` toggle in Player tab (1 vs 0); dvar verified live. |
+| No spread | **[research]** | Spread lives in weapon definitions/kick functions (`perk_weapSpreadMultiplier` etc.); needs a weapon-definition patch or fire hook. |
+| Knife / melee range | **[done]** | Slider in Player tab 1.0x–5.0x scales `player_meleeRange` (64) and `player_bayonetRange` (85); dvar values verified live (192 / 255 at 3x). |
+| Infinite stamina | **[done]** | Same as Infinite sprint above (`player_sprintUnlimited` toggle). |
 
 ## 5. Deferred / out of scope in solo offline
 

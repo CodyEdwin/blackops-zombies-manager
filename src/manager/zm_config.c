@@ -105,6 +105,11 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->esp_nofog = FALSE;
 
     cfg->player_speed_mult = 1.0;
+    cfg->player_no_fall_damage = FALSE;
+    cfg->player_infinite_sprint = FALSE;
+    cfg->player_melee_mult = 1.0;
+    cfg->player_no_recoil = FALSE;
+    cfg->player_no_sway = FALSE;
 
     cfg->unlimited_ammo = FALSE;
     cfg->magazine_size = 420;
@@ -295,6 +300,17 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
     } else if (strcmp(key, "player_speed_mult") == 0) {
         double v = parse_double_fallback(value, cfg->player_speed_mult);
         cfg->player_speed_mult = CLAMP(v, 1.0, 3.0);
+    } else if (strcmp(key, "player_no_fall_damage") == 0) {
+        cfg->player_no_fall_damage = zm_config_parse_bool(value, cfg->player_no_fall_damage);
+    } else if (strcmp(key, "player_infinite_sprint") == 0) {
+        cfg->player_infinite_sprint = zm_config_parse_bool(value, cfg->player_infinite_sprint);
+    } else if (strcmp(key, "player_melee_mult") == 0) {
+        double v = parse_double_fallback(value, cfg->player_melee_mult);
+        cfg->player_melee_mult = CLAMP(v, 1.0, 5.0);
+    } else if (strcmp(key, "player_no_recoil") == 0) {
+        cfg->player_no_recoil = zm_config_parse_bool(value, cfg->player_no_recoil);
+    } else if (strcmp(key, "player_no_sway") == 0) {
+        cfg->player_no_sway = zm_config_parse_bool(value, cfg->player_no_sway);
     } else if (strcmp(key, "unlimited_ammo") == 0) {
         cfg->unlimited_ammo = zm_config_parse_bool(value, cfg->unlimited_ammo);
     } else if (strcmp(key, "magazine_size") == 0) {
@@ -427,7 +443,12 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "esp_nofog=%d\n\n", cfg->esp_nofog ? 1 : 0);
 
     g_string_append(s, "[player]\n");
-    g_string_append_printf(s, "player_speed_mult=%.2f\n\n", cfg->player_speed_mult);
+    g_string_append_printf(s, "player_speed_mult=%.2f\n", cfg->player_speed_mult);
+    g_string_append_printf(s, "player_no_fall_damage=%d\n", cfg->player_no_fall_damage ? 1 : 0);
+    g_string_append_printf(s, "player_infinite_sprint=%d\n", cfg->player_infinite_sprint ? 1 : 0);
+    g_string_append_printf(s, "player_melee_mult=%.2f\n", cfg->player_melee_mult);
+    g_string_append_printf(s, "player_no_recoil=%d\n", cfg->player_no_recoil ? 1 : 0);
+    g_string_append_printf(s, "player_no_sway=%d\n\n", cfg->player_no_sway ? 1 : 0);
 
     g_string_append(s, "[weapons]\n");
     g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);

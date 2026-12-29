@@ -70,8 +70,11 @@ anti-cheat.
     of nearby zombies, a custom crosshair, the aimbot FOV circle, and
     **Fullbright** / **Disable Fog** console toggles. Can stay on while
     playing with the lobby closed.
-  - **Player speed multiplier** (1–3x) writes the `g_speed` dvar; plus
-    console `god` / `noclip` and memory teleport.
+  - **Player tunables** (each with its own toggle/slider): speed multiplier
+    1–3x (`g_speed`), **Infinite Sprint**, **No Fall Damage**, **No Recoil**,
+    **No Weapon Sway**, and **Melee range multiplier** 1–5x — dvar-backed
+    and written live. **Teleport To Nearest Zombie** joins the teleport slots;
+    console `god` / `noclip` remain.
   - Full feature catalogue with status per item: `docs/feature-plan.md`.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,

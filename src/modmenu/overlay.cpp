@@ -760,11 +760,12 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * this is reliable under Wine even for very short synthetic taps. */
     auto_start_tick();
 
-    /* Apply world-drawing dvar toggles through the console bridge whenever
-     * the config value changes (fullbright / no-fog). */
+    /* Fullbright is applied through the console bridge whenever the config
+     * value changes. No-fog, gravity, fall damage, sprint, melee range,
+     * recoil and weapon sway are written directly to their resolved dvars in
+     * the per-frame tunables block below. */
     {
         static int last_fullbright = -1;
-        static int last_nofog = -1;
         if (g_app.bridge.console_available()) {
             const int fb = g_app.cfg.esp_fullbright ? 1 : 0;
             if (fb != last_fullbright) {
@@ -772,15 +773,6 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
                 if (r.ok) {
                     last_fullbright = fb;
                     ZM_LOG_INFO("Fullbright %s", fb ? "ON" : "OFF");
-                }
-            }
-            const int nf = g_app.cfg.esp_nofog ? 1 : 0;
-            if (nf != last_nofog) {
-                ActionResult r1 = g_app.bridge.execute_console(nf ? "r_fog_disable 1" : "r_fog_disable 0");
-                ActionResult r2 = g_app.bridge.execute_console(nf ? "r_fog 0" : "r_fog 1");
-                if (r1.ok && r2.ok) {
-                    last_nofog = nf;
-                    ZM_LOG_INFO("No-Fog %s", nf ? "ON" : "OFF");
                 }
             }
         }
@@ -810,6 +802,12 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * zombies are already scaled when their base health is compared. */
     g_app.bridge.set_ammo_override(g_app.cfg.unlimited_ammo, g_app.cfg.magazine_size);
     g_app.bridge.set_speed_multiplier(g_app.cfg.player_speed_mult);
+    g_app.bridge.apply_dvar_tunables(g_app.cfg.player_no_fall_damage,
+                                     g_app.cfg.player_infinite_sprint,
+                                     g_app.cfg.player_melee_mult,
+                                     g_app.cfg.player_no_recoil,
+                                     g_app.cfg.player_no_sway,
+                                     g_app.cfg.esp_nofog);
     g_app.bridge.set_damage_multiplier(g_app.cfg.zombie_damage_multiplier);
     g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier);
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {

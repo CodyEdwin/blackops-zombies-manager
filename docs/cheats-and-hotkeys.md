@@ -53,6 +53,11 @@ clickable so they can explain why the action is unavailable.
 
 - **Toggle Godmode** — console `god` (HUD confirms `godmode ON`).
 - **Toggle Noclip** — console `noclip`.
+- **Infinite Sprint** toggle — `player_sprintUnlimited` dvar (1 / 0).
+- **No Fall Damage** toggle — sets `bg_fallDamageMinHeight` and
+  `bg_fallDamageMaxHeight` to 100000 (restores 128 / 350 when off).
+- **No Recoil** toggle — `bg_viewKickScale` 0.0 (restores 0.20).
+- **No Weapon Sway** toggle — `anim_disableWeaponSway` 1 (restores 0).
 - **Add 500 / 1000 / 5000 / 10000 Points**, **Set Points To Value** — live
   read/write of the player points field (`player_ptr + 0xA0`, pointer
   resolved by pattern); the HUD updates immediately (verified: 500 → 10039).
@@ -61,6 +66,15 @@ clickable so they can explain why the action is unavailable.
   writes the `g_speed` dvar (base captured live as 190; pattern-resolved
   pointer variable `0x01C01810`). Verified live at 2.5x: dvar 475 and faster
   movement measured from the player origin. Saved in `[player]`.
+- **Melee range multiplier** slider (1.0x–5.0x, default 1.0x) — scales
+  `player_meleeRange` (base 64) and `player_bayonetRange` (base 85); 3.0x
+  verified live as 192 / 255 in memory. Saved in `[player]`.
+- The dvar-backed player toggles/sliders are resolved lazily at runtime: the
+  overlay finds each dvar's name string in the module and scans writable
+  memory for the validated `dvar_t` struct, captures the base value, then
+  rewrites the value whenever it differs from the requested target (so resets
+  during map load are re-applied). Turning a toggle off restores the base.
+  Saved in `[player]`.
 - Status line: build profile, console bridge state and whether player offsets
   are verified.
 
@@ -170,6 +184,9 @@ clickable so they can explain why the action is unavailable.
 - **Save Current Position (Slot N)** and **Teleport To Slot N** — reads and
   writes the local player origin vector (`derived base + 0x24`, resolved by
   pattern) so saved positions can be restored instantly (verified live).
+- **Teleport To Nearest Zombie** — finds the closest live ET_ACTOR in the
+  entity array and writes the player origin 32 units toward the player from
+  its feet, using the same verified origin vector.
 - Saved slot coordinates are shown when present; manual **X / Y / Z** fields
   and **Apply Coordinates** write the same verified origin vector.
 
@@ -220,7 +237,9 @@ clickable so they can explain why the action is unavailable.
 - **Custom Crosshair** — green centre cross; works even with ESP disabled.
 - **Aimbot FOV Circle** — draw the aimbot cone ring around the crosshair.
 - **Fullbright** — console `r_fullbright 1/0` (verified live: scene fully lit).
-- **Disable Fog** — console `r_fog_disable 1/0` + `r_fog 0/1` (verified live).
+- **Disable Fog** — writes the `r_fog` dvar (0 off, restores base 1) via the
+  runtime dvar resolver (previous `r_fog_disable` console command was not a
+  real dvar and was removed).
 - **Max ESP distance** — 4–100 m (default 50 m).
 - The full requested feature checklist (what is done, feasible next, or needs
   more engine research — chams, skeleton, pickups ESP, rapid fire, etc.) is in

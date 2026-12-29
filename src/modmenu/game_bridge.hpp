@@ -77,6 +77,19 @@ public:
 
     /* g_speed dvar multiplier (1.0x .. 3.0x). */
     void set_speed_multiplier(double mult) { memory_.set_speed_multiplier(mult); }
+    /* Dvar-backed tunables: fall damage, sprint, melee range, recoil,
+     * weapon sway and r_fog. */
+    void apply_dvar_tunables(bool no_fall_damage, bool infinite_sprint,
+                             double melee_mult, bool no_recoil, bool no_sway,
+                             bool no_fog)
+    {
+        memory_.apply_dvar_tunables(no_fall_damage, infinite_sprint, melee_mult,
+                                    no_recoil, no_sway, no_fog);
+    }
+    bool nearest_zombie_position(float out[3]) const
+    {
+        return memory_.nearest_zombie_position(out);
+    }
 
     /* Verified perk bits on the local client (same storage the engine's
      * setperk / hasperk script methods use). */

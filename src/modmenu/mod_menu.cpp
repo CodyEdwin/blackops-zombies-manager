@@ -695,6 +695,22 @@ void ModMenu::draw_player_tab()
     if (lobby_row(cheats_.noclip_on ? "Toggle Noclip (ON)" : "Toggle Noclip (OFF)", console)) {
         action(cheats_.toggle_noclip());
     }
+    if (lobby_row(cfg_.player_infinite_sprint ? "Infinite Sprint (ON)" : "Infinite Sprint (OFF)")) {
+        cfg_.player_infinite_sprint = !cfg_.player_infinite_sprint;
+        config_save_player(cfg_);
+    }
+    if (lobby_row(cfg_.player_no_fall_damage ? "No Fall Damage (ON)" : "No Fall Damage (OFF)")) {
+        cfg_.player_no_fall_damage = !cfg_.player_no_fall_damage;
+        config_save_player(cfg_);
+    }
+    if (lobby_row(cfg_.player_no_recoil ? "No Recoil (ON)" : "No Recoil (OFF)")) {
+        cfg_.player_no_recoil = !cfg_.player_no_recoil;
+        config_save_player(cfg_);
+    }
+    if (lobby_row(cfg_.player_no_sway ? "No Weapon Sway (ON)" : "No Weapon Sway (OFF)")) {
+        cfg_.player_no_sway = !cfg_.player_no_sway;
+        config_save_player(cfg_);
+    }
     if (lobby_row("Add 500 Points", true, !points)) {
         action(cheats_.add_points(500));
     }
@@ -728,6 +744,15 @@ void ModMenu::draw_player_tab()
     ImGui::SetNextItemWidth(form_avail());
     if (ImGui::SliderFloat("##player_speed_mult", &speed_mult, 1.0f, 3.0f, "%.2fx")) {
         cfg_.player_speed_mult = speed_mult;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
+    ImGui::TextUnformatted("Melee range multiplier (knife / bayonet)");
+    float melee = (float)cfg_.player_melee_mult;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_melee_mult", &melee, 1.0f, 5.0f, "%.2fx")) {
+        cfg_.player_melee_mult = melee;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_player(cfg_);
@@ -988,6 +1013,9 @@ void ModMenu::draw_teleport_tab()
     }
     if (lobby_row(tp_label, true, !supported)) {
         action(cheats_.teleport_to_slot(slot));
+    }
+    if (lobby_row("Teleport To Nearest Zombie", true, !supported)) {
+        action(cheats_.teleport_to_zombie());
     }
 
     ImGui::PushFont(overlay::fonts().small);

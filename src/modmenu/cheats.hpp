@@ -59,6 +59,7 @@ public:
     ActionResult remove_perks();
     ActionResult save_position(int slot);
     ActionResult teleport_to_slot(int slot);
+    ActionResult teleport_to_zombie();
 
     /* Public UI state (edited directly by mod_menu.cpp widgets). */
     bool god_on = false;

@@ -184,6 +184,11 @@ static void test_config_defaults_and_parse(void)
         "esp_nofog=1\n"
         "[player]\n"
         "player_speed_mult=2.25\n"
+        "player_no_fall_damage=1\n"
+        "player_infinite_sprint=1\n"
+        "player_melee_mult=3.50\n"
+        "player_no_recoil=1\n"
+        "player_no_sway=1\n"
         "[weapons]\n"
         "unlimited_ammo=1\n"
         "magazine_size=123\n"
@@ -236,6 +241,11 @@ static void test_config_defaults_and_parse(void)
     g_assert_true(cfg->esp_fullbright);
     g_assert_true(cfg->esp_nofog);
     g_assert_cmpfloat_with_epsilon(cfg->player_speed_mult, 2.25, 0.001);
+    g_assert_true(cfg->player_no_fall_damage);
+    g_assert_true(cfg->player_infinite_sprint);
+    g_assert_cmpfloat_with_epsilon(cfg->player_melee_mult, 3.5, 0.001);
+    g_assert_true(cfg->player_no_recoil);
+    g_assert_true(cfg->player_no_sway);
     g_assert_true(cfg->unlimited_ammo);
     g_assert_cmpint(cfg->magazine_size, ==, 123);
     g_assert_cmpfloat_with_epsilon(cfg->zombie_health_multiplier, 3.5, 0.001);
@@ -278,6 +288,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->esp_fullbright = TRUE;
     cfg->esp_nofog = TRUE;
     cfg->player_speed_mult = 1.75;
+    cfg->player_no_fall_damage = TRUE;
+    cfg->player_infinite_sprint = TRUE;
+    cfg->player_melee_mult = 2.0;
+    cfg->player_no_recoil = TRUE;
+    cfg->player_no_sway = TRUE;
     zm_config_set_hotkey(cfg, ZM_ACTION_GOD_MODE, "Shift+F1");
 
     char *text = zm_config_to_string(cfg);
@@ -311,6 +326,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "esp_nofog=1"));
     g_assert_nonnull(strstr(text, "[player]"));
     g_assert_nonnull(strstr(text, "player_speed_mult=1.75"));
+    g_assert_nonnull(strstr(text, "player_no_fall_damage=1"));
+    g_assert_nonnull(strstr(text, "player_infinite_sprint=1"));
+    g_assert_nonnull(strstr(text, "player_melee_mult=2.00"));
+    g_assert_nonnull(strstr(text, "player_no_recoil=1"));
+    g_assert_nonnull(strstr(text, "player_no_sway=1"));
 
     ZmConfig *parsed = zm_config_new();
     GError *error = NULL;
@@ -342,6 +362,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_true(parsed->esp_fullbright);
     g_assert_true(parsed->esp_nofog);
     g_assert_cmpfloat_with_epsilon(parsed->player_speed_mult, 1.75, 0.001);
+    g_assert_true(parsed->player_no_fall_damage);
+    g_assert_true(parsed->player_infinite_sprint);
+    g_assert_cmpfloat_with_epsilon(parsed->player_melee_mult, 2.0, 0.001);
+    g_assert_true(parsed->player_no_recoil);
+    g_assert_true(parsed->player_no_sway);
     g_assert_cmpstr(zm_config_get_hotkey(parsed, ZM_ACTION_GOD_MODE), ==, "Shift+F1");
 
     /* Empty key resets to shared default; reset restores all defaults. */

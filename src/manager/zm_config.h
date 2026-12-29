@@ -57,8 +57,13 @@ typedef struct ZmConfig {
     gboolean esp_fullbright;
     gboolean esp_nofog;
 
-    /* [player] movement tweaks. */
-    double   player_speed_mult;   /* 1.0 .. 3.0 */
+    /* [player] movement / weapon tunables. */
+    double   player_speed_mult;      /* 1.0 .. 3.0 */
+    gboolean player_no_fall_damage;
+    gboolean player_infinite_sprint;
+    double   player_melee_mult;      /* 1.0 .. 5.0 */
+    gboolean player_no_recoil;
+    gboolean player_no_sway;
 
     /* [weapons] unlimited ammo hook + magazine size override. */
     gboolean unlimited_ammo;

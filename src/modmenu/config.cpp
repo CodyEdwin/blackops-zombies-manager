@@ -222,6 +222,11 @@ void ZMConfig::set_defaults()
     esp_nofog = false;
 
     player_speed_mult = 1.0;
+    player_no_fall_damage = false;
+    player_infinite_sprint = false;
+    player_melee_mult = 1.0;
+    player_no_recoil = false;
+    player_no_sway = false;
 
     unlimited_ammo = false;
     magazine_size = 420;
@@ -400,6 +405,19 @@ bool config_load(ZMConfig &cfg)
                 if (v < 1.0) v = 1.0;
                 if (v > 3.0) v = 3.0;
                 cfg.player_speed_mult = v;
+            } else if (iequals(key, "player_no_fall_damage")) {
+                cfg.player_no_fall_damage = parse_bool(value, cfg.player_no_fall_damage);
+            } else if (iequals(key, "player_infinite_sprint")) {
+                cfg.player_infinite_sprint = parse_bool(value, cfg.player_infinite_sprint);
+            } else if (iequals(key, "player_melee_mult")) {
+                double v = std::atof(value.c_str());
+                if (v < 1.0) v = 1.0;
+                if (v > 5.0) v = 5.0;
+                cfg.player_melee_mult = v;
+            } else if (iequals(key, "player_no_recoil")) {
+                cfg.player_no_recoil = parse_bool(value, cfg.player_no_recoil);
+            } else if (iequals(key, "player_no_sway")) {
+                cfg.player_no_sway = parse_bool(value, cfg.player_no_sway);
             }
         } else if (section == "weapons") {
             if (iequals(key, "unlimited_ammo")) {
@@ -504,8 +522,16 @@ bool config_save_vision(const ZMConfig &cfg)
 bool config_save_player(const ZMConfig &cfg)
 {
     char speed[32];
+    char melee[32];
     snprintf(speed, sizeof(speed), "%.2f", cfg.player_speed_mult);
-    return update_ini(cfg.path, "player", { { "player_speed_mult", speed } });
+    snprintf(melee, sizeof(melee), "%.2f", cfg.player_melee_mult);
+    return update_ini(cfg.path, "player",
+                      { { "player_speed_mult", speed },
+                        { "player_no_fall_damage", cfg.player_no_fall_damage ? "1" : "0" },
+                        { "player_infinite_sprint", cfg.player_infinite_sprint ? "1" : "0" },
+                        { "player_melee_mult", melee },
+                        { "player_no_recoil", cfg.player_no_recoil ? "1" : "0" },
+                        { "player_no_sway", cfg.player_no_sway ? "1" : "0" } });
 }
 
 bool config_save_weapons(const ZMConfig &cfg)
