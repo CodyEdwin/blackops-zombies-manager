@@ -867,6 +867,16 @@ void ModMenu::draw_zombies_tab()
     if (lobby_row(cheats_.freeze_zombies_on ? "Freeze Zombies (ON)" : "Freeze Zombies (OFF)")) {
         action(cheats_.toggle_freeze_zombies());
     }
+    if (lobby_row("Nuke: Kill All + 400 Points")) {
+        action(cheats_.powerup_nuke());
+    }
+    if (lobby_row("Max Ammo (give ammo)", console)) {
+        action(cheats_.powerup_max_ammo());
+    }
+    if (lobby_row(cheats_.instakill_active() ? "Insta-Kill (ACTIVE, click to end)"
+                                             : "Insta-Kill (30 s, damage x100)")) {
+        action(cheats_.toggle_instakill());
+    }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
@@ -897,7 +907,10 @@ void ModMenu::draw_zombies_tab()
     note("Health multiplier scales each living zombie's max/current health from "
          "its spawn value (Weaken Zombies' 1 HP is left alone). Damage multiplier "
          "scales every hit your weapons deal to zombies through the G_Damage hook.");
-    note("Power-up spawning and stop-spawning are not implemented yet.", true);
+    note("Power-up actions apply the effect directly instead of spawning a pickup: "
+         "Nuke clears the wave and adds 400 points; Max Ammo runs 'give ammo'; "
+         "Insta-Kill boosts your zombie damage to x100 for 30 seconds.");
+    note("Actual power-up entity spawning and stop-spawning are not implemented yet.", true);
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }

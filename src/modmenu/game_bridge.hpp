@@ -15,6 +15,7 @@
 #include <string>
 
 #include "config.hpp"
+#include "dvar_tunables.hpp"
 #include "memory_cheats.hpp"
 #include "signatures.hpp"
 
@@ -75,16 +76,17 @@ public:
     void set_zombie_freeze(bool freeze) { memory_.set_zombie_freeze(freeze); }
     int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
 
-    /* g_speed dvar multiplier (1.0x .. 3.0x). */
-    void set_speed_multiplier(double mult) { memory_.set_speed_multiplier(mult); }
-    /* Dvar-backed tunables: fall damage, sprint, melee range, recoil,
-     * weapon sway and r_fog. */
+    /* Engine dvar tunables (runtime-resolved in DvarTunables): g_speed,
+     * fall damage, sprint, melee range, recoil, weapon sway and r_fog. */
+    DvarTunables &tunables() { return tunables_; }
+    const DvarTunables &tunables() const { return tunables_; }
+    void set_speed_multiplier(double mult) { tunables_.set_speed_multiplier(mult); }
     void apply_dvar_tunables(bool no_fall_damage, bool infinite_sprint,
                              double melee_mult, bool no_recoil, bool no_sway,
                              bool no_fog)
     {
-        memory_.apply_dvar_tunables(no_fall_damage, infinite_sprint, melee_mult,
-                                    no_recoil, no_sway, no_fog);
+        tunables_.apply(no_fall_damage, infinite_sprint, melee_mult, no_recoil,
+                        no_sway, no_fog);
     }
     bool nearest_zombie_position(float out[3]) const
     {
@@ -106,6 +108,7 @@ private:
     HWND hwnd_ = nullptr;
     signatures::Profile profile_;
     MemoryCheats memory_;
+    DvarTunables tunables_;
     CbufAddTextFn cbuf_addtext_ = nullptr;
     bool sv_cheats_enabled_ = false;
 

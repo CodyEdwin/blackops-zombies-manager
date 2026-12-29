@@ -98,7 +98,8 @@ MODMENU_SRCS := \
     src/modmenu/world.cpp \
     src/modmenu/aimbot.cpp \
     src/modmenu/esp.cpp \
-    src/modmenu/memory_cheats.cpp
+    src/modmenu/memory_cheats.cpp \
+    src/modmenu/dvar_tunables.cpp
 MODMENU_OBJS := $(patsubst src/modmenu/%.cpp,$(OBJ)/modmenu/%.o,$(MODMENU_SRCS))
 MODMENU_RES_OBJ := $(OBJ)/modmenu/modmenu_res.o
 

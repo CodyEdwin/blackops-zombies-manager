@@ -69,12 +69,13 @@ clickable so they can explain why the action is unavailable.
 - **Melee range multiplier** slider (1.0x–5.0x, default 1.0x) — scales
   `player_meleeRange` (base 64) and `player_bayonetRange` (base 85); 3.0x
   verified live as 192 / 255 in memory. Saved in `[player]`.
-- The dvar-backed player toggles/sliders are resolved lazily at runtime: the
-  overlay finds each dvar's name string in the module and scans writable
-  memory for the validated `dvar_t` struct, captures the base value, then
-  rewrites the value whenever it differs from the requested target (so resets
-  during map load are re-applied). Turning a toggle off restores the base.
-  Saved in `[player]`.
+- The dvar-backed player toggles/sliders are resolved lazily at runtime by the
+  dedicated `DvarTunables` module (`src/modmenu/dvar_tunables.cpp`): it finds
+  each dvar's name string in the module and scans writable memory for the
+  validated `dvar_t` struct, captures the base value, then rewrites the value
+  whenever it differs from the requested target (so resets during map load
+  are re-applied). Turning a toggle off restores the base. `g_speed` is
+  resolved through the same module. Saved in `[player]`.
 - Status line: build profile, console bridge state and whether player offsets
   are verified.
 
@@ -121,6 +122,15 @@ clickable so they can explain why the action is unavailable.
   (origin and interpolated origin copies) every frame until turned off
   (verified live: six zombies held identical coordinates for 2.5 s, then
   moved again after toggling off).
+- **Power-Up Actions** (direct engine effects, no pickup entity):
+  - **Nuke: Kill All + 400 Points** — runs the real `G_Damage` Kill All and
+    adds 400 points.
+  - **Max Ammo (give ammo)** — submits `give ammo` (current weapon clip +
+    reserve).
+  - **Insta-Kill (30 s, damage x100)** toggle — for 30 seconds (auto-expires,
+    logs the expiry; click again to end early) the player damage multiplier
+    fed to the `G_Damage` hook is raised to at least 100x. The row shows
+    `Insta-Kill (ACTIVE, click to end)` while active.
 - **Zombie health multiplier** slider (1.0x–10.0x, default 1.0x) — scales
   every living zombie's max health and current health from its spawn value
   each frame (new spawns included; Weaken Zombies' 1 HP is left alone). Saved
@@ -308,8 +318,12 @@ clickable so they can explain why the action is unavailable.
   - **Perks** — engine client perk words at `client + 0x4FC` / `client +
     0x1B64` (client pointer at player entity `+0x13C`), Juggernog max health
     160, Deadshot client flag bit 12; verified live.
+- **Power-Up Actions** (v0.3.0): Nuke (Kill All + 400 pts), Max Ammo
+  (`give ammo`) and Insta-Kill (30 s, damage x100 through the G_Damage hook)
+  are rows in the Zombies tab. They apply the effects directly; spawning an
+  actual pickup entity is still unimplemented.
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
-  round-number writes, power-up spawning and stop-spawning. Next Round
+  round-number writes, power-up entity spawning and stop-spawning. Next Round
   advances by finishing the current round instead. See
   `docs/offset-research.md`. The full menu, status reporting, toast feedback,
   hotkey capture and teleport slots always work.

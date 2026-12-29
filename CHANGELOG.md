@@ -4,6 +4,56 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.0] - 2026-12-28
+
+### Added — modular `DvarTunables` module and Power-Up Actions
+
+- **New module `src/modmenu/dvar_tunables.{hpp,cpp}`** (`DvarTunables`
+  class): the runtime dvar resolver and all tunable writes now live in their
+  own self-contained module instead of `memory_cheats.cpp`. `GameBridge` owns
+  the instance and exposes `tunables()`, `set_speed_multiplier()` and
+  `apply_dvar_tunables()`; `MemoryCheats` is back to memory cheats and hooks
+  only. `g_speed` is now resolved through the same resolver (name pointer
+  scan, type 5 int, base 190) instead of a per-feature pointer-variable
+  pattern.
+  - Verified live after the refactor: the resolver logs
+    `Tunables: dvars resolved (speed=190 melee=64.0 bayonet=85.0 fall=128/350 kick=0.20 fog=1)`
+    after startup retries; applied values read back: `g_speed=475` (2.5x,
+    player moved 262.7 units in 1.2 s), `player_sprintUnlimited=1`,
+    `player_meleeRange=128` / `player_bayonetRange=170` (2x),
+    `bg_fallDamageMin/MaxHeight=100000`, `bg_viewKickScale=0.0`,
+    `anim_disableWeaponSway=1`, `r_fog=0`.
+- **Zombies tab: Power-Up Actions** (each is its own row; Insta-Kill is a
+  toggle):
+  - **Nuke: Kill All + 400 Points** — kills every living zombie through the
+    verified `G_Damage` path and adds 400 points to the verified points
+    field.
+  - **Max Ammo (give ammo)** — submits the console `give ammo` refill.
+  - **Insta-Kill (30 s, damage x100)** toggle — while active (30 s countdown,
+    auto-expires and logs) the damage multiplier fed to the `G_Damage` hook
+    is raised to at least 100x; clicking again ends it early. The row label
+    shows `(ACTIVE, click to end)` while running.
+  - These apply the power-up effect directly rather than spawning a pickup
+    entity; actual power-up entity spawning and stop-spawning remain
+    unimplemented and are noted in the menu.
+- Zombies tab notes updated to explain the power-up actions.
+
+### Verified / limitations
+
+- Dvar module refactor, g_speed resolution, all tunable values and the 2.5x
+  speed effect were verified live (above).
+- The three Power-Up rows were not clicked live in this pass because the game
+  session was in use; they compose already-verified primitives (`G_Damage`
+  Kill All + points write, console `give ammo`, damage hook multiplier).
+- Clean build (`make clean && make all`, zero warnings), 14/14 C unit tests
+  and `./scripts/run-tests.sh` pass.
+
+### Changed
+
+- Version bumped to v0.3.0.
+
+[0.3.0]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.3.0
+
 ## [0.2.1] - 2026-12-28
 
 ### Added — player tunables (each with its own toggle/slider)

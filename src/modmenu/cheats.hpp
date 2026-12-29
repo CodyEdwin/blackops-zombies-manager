@@ -57,6 +57,12 @@ public:
     ActionResult toggle_freeze_zombies();
     ActionResult weaken_zombies();
     ActionResult remove_perks();
+
+    /* Power-up style actions (direct engine effects, not entity spawns). */
+    ActionResult powerup_nuke();      /* Kill All + 400 points */
+    ActionResult powerup_max_ammo();  /* console give ammo */
+    ActionResult toggle_instakill();  /* 30 s of x100 damage on player hits */
+    bool instakill_active();          /* true while the 30 s window is open */
     ActionResult save_position(int slot);
     ActionResult teleport_to_slot(int slot);
     ActionResult teleport_to_zombie();
@@ -102,6 +108,8 @@ private:
     unsigned long trigger_seen_since_ms_ = 0;
     unsigned long trigger_release_at_ms_ = 0;
     unsigned long trigger_cooldown_until_ms_ = 0;
+    bool instakill_on_ = false;
+    unsigned long instakill_until_ms_ = 0;
 
     ActionResult unavailable(const char *feature) const;
 };

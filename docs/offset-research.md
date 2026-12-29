@@ -149,7 +149,7 @@ reports `Unavailable` instead of writing to a guess.
 | Damage multiplier hook | Installed at `G_Damage` `0x005405C0` (same pattern). | The first 8 bytes (`83 EC 10 57 8B 7C 24 18`: sub esp,0x10; push edi; mov edi,[esp+0x18]) are copied to a near trampoline that jumps back to `G_Damage+8`; the entry is patched with `E9 rel32` to a cdecl C handler. The handler scales `damage` only when `g_zm_damage.active`, the victim is inside `[g_entities, g_entities + 4096*0x34C)`, `attacker == player entity (g_entities[0])` and `damage <= 50,000,000` (so Kill All's 1e8 and incoming zombie hits pass through unchanged). Verified live at 8.60x: `Damage multiplier: zombie hit 14 -> 120 (8.60x)` and the zombie lost the scaled health. |
 | Health multiplier tuner | Per-frame over alive ET_ACTOR entities (`+0x184` health, `+0x188` max health). | Tracks up to 128 alive zombies by entity index with their unscaled `base_max`. Each frame writes `round(base_max * mult)` to max health and scales current health proportionally (`hp * target / max`, clamped 1..target). New zombies and late same-round spawns are picked up automatically; when Weaken Zombies sets 1/1 the slot is marked manual and is not rescaled while it holds. Verified live at 2.93x: round-1 zombies 150 → 440/440 (including mid-round spawns); Next Round at this multiplier compared scaled health (440 → 733 = 250 × 2.93) and left the next-round zombies alive. |
 
-| Player speed dvar `g_speed` | pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → pointer variable `0x01C01810` | `dvar_t *g = [0x01C01810]`; `g_speed` is an **int** dvar stored at `dvar + 0x18` (live base 190; struct: name ptr, default ptr, hash, flags, value). The overlay writes `round(190 × mult)` while the slider is above 1.0 and restores the base at 1.0. Verified live at 2.5x: value 475 and faster player movement. |
+| Player speed dvar `g_speed` | Resolved by `DvarTunables` (v0.3.0) via the `dvar_t` name-pointer scan (type 5 int, base 190; earlier pointer-variable pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → `0x01C01810` also verified) | `g_speed` int value at `dvar + 0x18`. The tunables module writes `round(190 × mult)` while the slider is above 1.0 and restores the base at 1.0. Verified live at 2.5x: value 475 and player movement 262.7 units in 1.2 s. |
 | Fullbright / fog dvars | console commands via `Cbuf_AddText` | `r_fullbright 1/0`, `r_fog_disable 1/0`, `r_fog 0/1`. Verified live: scene fully lit with fog disabled when enabled from the ESP tab. |
 | Triggerbot fire commands | console commands via `Cbuf_AddText` | `+attack` / `-attack` toggle the engine attack button. Verified live: repeated taps fired the M1911 without any mouse button held (zombie 125 → 2 HP, ammo decreasing). |
 | Dvar tunables (v0.2.1) | `dvar_t` layout: `+0x00` name ptr, `+0x04` default string ptr, `+0x08` hash, `+0x0C` flags, `+0x10` type (0 int/bool, 1 float, 5 enum/int), `+0x18` value. Resolver finds each name string in the module via pattern scan, scans writable memory for a pointer to that string, and validates the struct (default ptr in module, nonzero hash, matching type, padded zero, value range) before accepting it. | Resolved `player_sprintUnlimited` (0, type 0), `player_meleeRange` (64.0), `player_bayonetRange` (85.0), `bg_fallDamageMinHeight` (128.0), `bg_fallDamageMaxHeight` (350.0), `bg_viewKickScale` (0.20), `anim_disableWeaponSway` (0), `r_fog` (1). Values verified live after enabling: 1, 192, 255, 100000, 100000, 0.0, 1, 0. Each frame compares the live value with the target and rewrites if different (engine resets during map load are re-applied); turning a toggle off restores the captured base. |
@@ -189,7 +189,7 @@ spawns by comparing zombie base max health (which strictly increases each
 round, capped at 1,000,000). The next round's first zombie has max health
 above the captured baseline; at that point clearing stops.
 
-## Current status in v0.2.1
+## Current status in v0.3.0
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -215,7 +215,12 @@ above the captured baseline; at that point clearing stops.
   No Weapon Sway, Melee Range multiplier (and `g_speed` speed multiplier)
   through the runtime dvar resolver; Teleport To Nearest Zombie. Dvar writes
   verified live; super jump researched and deferred (see table).
+- **Modular tunables (v0.3.0):** `DvarTunables` (`src/modmenu/dvar_tunables.*`)
+  owns the runtime dvar resolver and all dvar tunables including `g_speed`.
+- **Power-Up Actions (v0.3.0):** Nuke (Kill All + 400 pts), Max Ammo
+  (`give ammo`) and Insta-Kill (30 s x100 damage through the G_Damage hook)
+  rows in the Zombies tab; built from verified primitives.
 - **Still not implemented (see `docs/feature-plan.md`):** arbitrary round
-  number writes, power-up spawning, stop-spawning, chams, skeleton ESP,
+  number writes, power-up entity spawning, stop-spawning, chams, skeleton ESP,
   world/item ESP, raycast visibility, silent aim, super jump, rapid fire /
   spread hooks, script HUD perk icons, solo Quick Revive lives.

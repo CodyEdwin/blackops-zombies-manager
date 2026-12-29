@@ -808,7 +808,11 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
                                      g_app.cfg.player_no_recoil,
                                      g_app.cfg.player_no_sway,
                                      g_app.cfg.esp_nofog);
-    g_app.bridge.set_damage_multiplier(g_app.cfg.zombie_damage_multiplier);
+    double damage_mult = g_app.cfg.zombie_damage_multiplier;
+    if (g_app.cheats && g_app.cheats->instakill_active() && damage_mult < 100.0) {
+        damage_mult = 100.0; /* Insta-Kill power-up window */
+    }
+    g_app.bridge.set_damage_multiplier(damage_mult);
     g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier);
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
         g_app.bridge.apply_zombie_freeze();

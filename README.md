@@ -89,11 +89,17 @@ anti-cheat.
     compact in-game badge row shows active perks, and Remove All Perks clears
     them). **Zombie health multiplier** (1–10x) and **Zombie damage
     multiplier** (1–100x, weapon hits on zombies via a G_Damage hook) are
-    applied live from the Zombies tab. **Next Round** (Round tab + F8) finishes the current round and
-    keeps clearing same-round late spawns until the next round's zombies
-    appear. Directly setting an arbitrary round number, power-up spawning and
-    stop-spawning remain unimplemented and are described as such in the menu
-    (no guessed writes).
+    applied live from the Zombies tab, together with **Power-Up Actions**
+    (Nuke: Kill All + 400 points, Max Ammo: `give ammo`, Insta-Kill: 30 s of
+    100x damage). **Next Round** (Round tab + F8) finishes the current round
+    and keeps clearing same-round late spawns until the next round's zombies
+    appear. Directly setting an arbitrary round number, power-up entity
+    spawning and stop-spawning remain unimplemented and are described as such
+    in the menu (no guessed writes).
+  - **Modular code**: engine dvars (speed, sprint, fall damage, melee range,
+    recoil, sway, fog) live in their own `DvarTunables` module with a lazy
+    name-based resolver; memory cheats/hooks, ESP, aimbot, triggerbot, config
+    and UI are separate modules.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
     console).

@@ -372,6 +372,65 @@ void Cheats::tick_finish_round()
     finish_empty_since_ms_ = 0;
 }
 
+ActionResult Cheats::powerup_nuke()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    if (!bridge_->kill_all_available()) {
+        return unavailable("Nuke");
+    }
+    const int killed = bridge_->alive_zombie_count() > 0 ? bridge_->kill_all_zombies() : 0;
+    const bool points_ok = bridge_->memory().points_ready() &&
+                           bridge_->memory().add_points(400);
+    if (killed <= 0 && !points_ok) {
+        return { true, "Nuke: no zombies alive" };
+    }
+    char msg[128];
+    if (points_ok) {
+        snprintf(msg, sizeof(msg), "Nuke: killed %d zombie(s), +400 points", killed);
+    } else {
+        snprintf(msg, sizeof(msg), "Nuke: killed %d zombie(s) (points field unavailable)", killed);
+    }
+    return { true, msg };
+}
+
+ActionResult Cheats::powerup_max_ammo()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    ActionResult r = bridge_->execute_console("give ammo");
+    if (r.ok) {
+        r.message = "Max Ammo: give ammo submitted (current weapon clip + reserve)";
+    }
+    return r;
+}
+
+bool Cheats::instakill_active()
+{
+    if (!instakill_on_) {
+        return false;
+    }
+    if ((long)(GetTickCount() - instakill_until_ms_) >= 0) {
+        instakill_on_ = false;
+        ZM_LOG_INFO("Insta-Kill expired (30 s window ended)");
+        return false;
+    }
+    return true;
+}
+
+ActionResult Cheats::toggle_instakill()
+{
+    if (instakill_active()) {
+        instakill_on_ = false;
+        return { true, "Insta-Kill OFF" };
+    }
+    instakill_on_ = true;
+    instakill_until_ms_ = GetTickCount() + 30000ul;
+    return { true, "Insta-Kill ON for 30 s (player damage x100)" };
+}
+
 void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool menu_open)
 {
     const unsigned long now = GetTickCount();

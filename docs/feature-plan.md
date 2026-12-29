@@ -79,6 +79,16 @@ applicable/not feasible in solo offline.
 | Knife / melee range | **[done]** | Slider in Player tab 1.0x–5.0x scales `player_meleeRange` (64) and `player_bayonetRange` (85); dvar values verified live (192 / 255 at 3x). |
 | Infinite stamina | **[done]** | Same as Infinite sprint above (`player_sprintUnlimited` toggle). |
 
+## 6. Power-Up Actions (direct engine effects)
+
+| Feature | Status | Notes / plan |
+|---------|--------|--------------|
+| Nuke (Kill All + 400 points) | **[done]** | Zombies tab row: verified `G_Damage` Kill All + 400 added to the verified points field. |
+| Max Ammo | **[done]** | Zombies tab row: console `give ammo` (refills current weapon clip + reserve). |
+| Insta-Kill (30 s) | **[done]** | Zombies tab toggle: raises the player damage multiplier to >= 100x for 30 s through the `G_Damage` hook; auto-expires, click again to end early. |
+| Spawn actual power-up pickup entity | **[research]** | Power-ups are script-spawned `powerup` script_models handled by GSC threads; no engine spawn entry point mapped yet. |
+| Double Points / Carpenter / Bonfire Sale / Death Machine | **[research]** | Pure GSC script state; needs script VM access or a script hook, not feasible from stable engine state today. |
+
 ## 5. Deferred / out of scope in solo offline
 
 - Power-up spawning and Stop Spawning Zombies: both depend on map-specific
