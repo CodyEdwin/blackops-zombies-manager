@@ -549,6 +549,112 @@ void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool 
     }
 }
 
+void Cheats::tick_shoot_through_walls(const WorldState &world, const ZMConfig &cfg,
+                                      bool menu_open)
+{
+    (void)menu_open;
+    const unsigned long now = GetTickCount();
+    const uint32_t shot_seq = g_zm_shot_seq;
+    const uint32_t hit_seq = g_zm_bullet_hit_seq;
+    if (!ghost_seq_init_) {
+        ghost_seq_init_ = true;
+        last_shot_seq_ = shot_seq;
+        last_hit_seq_ = hit_seq;
+    }
+    const bool active = cfg.shoot_through_walls && bridge_ != nullptr &&
+                        bridge_->shoot_hook_ready() && bridge_->damage_hook_ready() &&
+                        world.valid && !world.zombies.empty() && !menu_open;
+    if (!active) {
+        last_shot_seq_ = shot_seq;
+        last_hit_seq_ = hit_seq;
+        for (int i = 0; i < kGhostMax; ++i) {
+            ghost_shots_[i].used = false;
+        }
+        return;
+    }
+
+    uint32_t shot_delta = shot_seq - last_shot_seq_;
+    uint32_t hit_delta = hit_seq - last_hit_seq_;
+    last_shot_seq_ = shot_seq;
+    last_hit_seq_ = hit_seq;
+
+    /* 1. Real hits resolve the oldest waiting ghost shots first. */
+    for (int i = 0; i < kGhostMax && hit_delta > 0; ++i) {
+        if (ghost_shots_[i].used) {
+            ghost_shots_[i].used = false;
+            hit_delta--;
+        }
+    }
+
+    /* 2. New shots: any real hit in the same frame covers a shot; leftover
+     *    shots were blocked (or missed) — queue one ghost hit when the
+     *    crosshair is on a zombie (same angular test as the triggerbot). */
+    bool want_ghost = false;
+    while (shot_delta > 0) {
+        shot_delta--;
+        if (hit_delta > 0) {
+            hit_delta--;
+        } else {
+            want_ghost = true;
+        }
+    }
+    if (want_ghost) {
+        int target = -1;
+        float best_angle = 1.0e9f;
+        for (const ZombieInfo &z : world.zombies) {
+            if (z.health <= 0 || z.distance > 3000.0f) {
+                continue;
+            }
+            const Vec3 body = GameWorld::zombie_aim_point(z, false);
+            const float dx = body.x - world.eye.x;
+            const float dy = body.y - world.eye.y;
+            const float dz = body.z - world.eye.z;
+            const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (len < 1.0f) {
+                continue;
+            }
+            float cosang = (dx * world.forward.x + dy * world.forward.y + dz * world.forward.z) / len;
+            cosang = std::fmax(-1.0f, std::fmin(1.0f, cosang));
+            const float angle = std::acos(cosang) * 57.2957795f;
+            const float tol = std::fmax(0.75f, std::atan2(26.0f, len) * 57.2957795f);
+            if (angle <= tol && angle < best_angle) {
+                best_angle = angle;
+                target = z.index;
+            }
+        }
+        if (target >= 0) {
+            for (int i = 0; i < kGhostMax; ++i) {
+                if (!ghost_shots_[i].used) {
+                    ghost_shots_[i].used = true;
+                    ghost_shots_[i].entity_index = target;
+                    /* 120 ms is longer than any bullet's hitscan resolution
+                     * and shorter than a typical automatic fire interval. */
+                    ghost_shots_[i].due_ms = now + 120;
+                    break;
+                }
+            }
+        }
+    }
+
+    /* 3. Apply ghost hits whose resolve window elapsed without a real hit. */
+    for (int i = 0; i < kGhostMax; ++i) {
+        GhostShot &g = ghost_shots_[i];
+        if (!g.used || (long)(now - g.due_ms) < 0) {
+            continue;
+        }
+        g.used = false;
+        const int damage = 100;
+        if (bridge_->shoot_through_hit(g.entity_index, damage)) {
+            ghost_hits_applied_++;
+            if (ghost_last_log_ms_ == 0 || now - ghost_last_log_ms_ >= 1000) {
+                ghost_last_log_ms_ = now;
+                ZM_LOG_INFO("Shoot Through Walls: applied %d dmg to zombie #%d (total %d)",
+                            damage, g.entity_index, ghost_hits_applied_);
+            }
+        }
+    }
+}
+
 ActionResult Cheats::give_weapon(const std::string &weapon_id, bool upgraded)
 {
     if (bridge_ == nullptr) {

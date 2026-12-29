@@ -38,6 +38,13 @@ public:
      * crosshair rests on a zombie after the configured delay/chance roll. */
     void tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool menu_open);
 
+    /* Per-frame Shoot Through Walls bridge: watches the bullet hooks; when a
+     * shot was fired with the crosshair on a zombie but no real player->
+     * zombie damage arrived shortly after (the bullet was stopped by world
+     * geometry), the bullet's damage is applied directly through G_Damage. */
+    void tick_shoot_through_walls(const WorldState &world, const ZMConfig &cfg,
+                                  bool menu_open);
+
     /* Console-backed actions. */
     ActionResult toggle_god();
     ActionResult toggle_noclip();
@@ -112,6 +119,20 @@ private:
     int burst_remaining_ = 0; /* taps still to fire in the current triggerbot burst */
     bool instakill_on_ = false;
     unsigned long instakill_until_ms_ = 0;
+
+    /* Shoot Through Walls bridge state. */
+    static constexpr int kGhostMax = 8;
+    struct GhostShot {
+        int entity_index;
+        unsigned long due_ms;
+        bool used;
+    };
+    GhostShot ghost_shots_[kGhostMax] = {};
+    uint32_t last_shot_seq_ = 0;
+    uint32_t last_hit_seq_ = 0;
+    bool ghost_seq_init_ = false;
+    int ghost_hits_applied_ = 0;
+    unsigned long ghost_last_log_ms_ = 0;
 
     ActionResult unavailable(const char *feature) const;
 };

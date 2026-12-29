@@ -388,9 +388,13 @@ clickable so they can explain why the action is unavailable.
   per-frame trace. **Chams** is experimental and shipped disabled: the
   runtime draw-count heuristic still learns prop textures (carpet strips,
   rope posts, sconces) instead of zombies; see `docs/offset-research.md`.
-  **Shoot Through Walls** was tested with multiple weapons and does not
-  work (dvar writes succeed but bullets still stop at walls), so it is not
-  exposed in the menu.
+  **Shoot Through Walls** now works through a damage bridge (see Weapons
+  tab above): the engine bullet-trace entry points are hooked to count
+  shots, real hits are counted in the `G_Damage` hook, and blocked shots on
+  a zombie under the crosshair are applied 120 ms later as direct
+  `G_Damage` hits (100 per shot). Verified live: blocked shots at zombies
+  behind walls/cover applied damage, zombie HP 150 → 50 after one hit,
+  kills and points awarded normally.
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
   round-number writes, power-up entity spawning and stop-spawning. Next Round
   advances by finishing the current round instead. See

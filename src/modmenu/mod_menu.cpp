@@ -834,10 +834,11 @@ void ModMenu::draw_weapons_tab()
         cfg_.unlimited_ammo = !cfg_.unlimited_ammo;
         config_save_weapons(cfg_);
     }
-    /* Shoot Through Walls (penetrationCount = 5) does not work: writing the
-     * penetration dvars succeeds, but bullets still stop at walls even with
-     * penetrating weapons (tested live), so the toggle is not shown. */
-    int weapon_count = 0;
+    if (lobby_row(cfg_.shoot_through_walls ? "Shoot Through Walls (ON)"
+                                           : "Shoot Through Walls (OFF)")) {
+        cfg_.shoot_through_walls = !cfg_.shoot_through_walls;
+        config_save_weapons(cfg_);
+    }    int weapon_count = 0;
     const WeaponOption *weapon_list = Cheats::weapons(weapon_count);
     if (weapon_list == nullptr) {
         weapon_count = 0;

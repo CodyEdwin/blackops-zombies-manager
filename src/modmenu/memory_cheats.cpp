@@ -12,6 +12,8 @@
 
 AmmoOverride g_zm_ammo = { 0, 0, { 0, 0 } };
 DamageMultiplier g_zm_damage = { 0, 100, { 0, 0 } };
+volatile uint32_t g_zm_shot_seq = 0;
+volatile uint32_t g_zm_bullet_hit_seq = 0;
 
 namespace {
 
@@ -31,6 +33,15 @@ void __cdecl gdamage_hook(void *targ, void *inflictor, void *attacker, float *di
                           float *point, int damage, int flags, int mod, int hitloc,
                           int ps_time, int accuracy, int extra1, int extra2)
 {
+    /* Count real player -> zombie bullet hits for the Shoot Through Walls
+     * bridge (it skips the ghost hit when the real bullet got through). */
+    {
+        const uintptr_t victim = (uintptr_t)targ;
+        if (damage > 0 && damage <= 50000000 && g_player_ent != nullptr &&
+            attacker == g_player_ent && victim >= g_zombie_lo && victim < g_zombie_hi) {
+            g_zm_bullet_hit_seq = g_zm_bullet_hit_seq + 1;
+        }
+    }
     if (g_zm_damage.active && g_damage_orig_fn != nullptr) {
         const uintptr_t victim = (uintptr_t)targ;
         const bool victim_is_zombie = victim >= g_zombie_lo && victim < g_zombie_hi;
@@ -68,6 +79,16 @@ const char *const kMoneyPattern = "A3 ? ? ? ? E8 ? ? ? ? 6A 00 A3";
 const char *const kPlayerStatePattern =
     "53 68 ? ? ? ? 89 15 ? ? ? ? E8 ? ? ? ?";
 const char *const kAmmoHookPattern = "23 D1 89 50 04 C3 8B";
+/* Engine bullet trace entry points (both called only from the weapon fire
+ * routine, once per bullet/pellet):
+ *   0x7D3CD0  penetrating bullet trace  (sub esp,0x114; xorps xmm0,xmm0; ...)
+ *   0x7D42F0  non-penetrating variant   (sub esp,0x58;  xorps xmm0,xmm0; ...)
+ * The shoot hook replaces the first 9 bytes with a jump to a trampoline that
+ * increments g_zm_shot_seq and replays the overwritten instructions. */
+const char *const kBulletPenPattern =
+    "81 EC 14 01 00 00 0F 57 C0 53 55 8B AC 24 24 01 00 00";
+const char *const kBulletNoPenPattern =
+    "83 EC 58 0F 57 C0 8B 47 08 53 55 8B 6C 24 64";
 const char *const kEntityListPattern = "BE ? ? ? ? 7E 3A";
 const char *const kEntityCountPattern = "03 F1 A3 ? ? ? ?";
 /* G_Damage entry: sub esp,0x10; push edi; mov edi,[esp+0x18];
@@ -223,6 +244,94 @@ bool MemoryCheats::install_ammo_hook()
     return true;
 }
 
+/* Install a counter hook on one bullet-trace entry point (9 bytes replaced).
+ * `pen_variant` selects the original first instructions to replay:
+ *   true  -> 81 EC 14 01 00 00 ; 0F 57 C0   (sub esp,0x114; xorps xmm0,xmm0)
+ *   false -> 83 EC 58          ; 0F 57 C0   (sub esp,0x58;  xorps xmm0,xmm0)
+ * Returns the trampoline pointer in *tramp_out (nullptr on failure). */
+static bool patch_bullet_entry(uintptr_t site, bool pen_variant, void **tramp_out)
+{
+    uint8_t *tramp = reinterpret_cast<uint8_t *>(alloc_near(site, 48));
+    if (tramp == nullptr) {
+        return false;
+    }
+    std::memset(tramp, 0xCC, 48);
+    size_t o = 0;
+    /* inc dword ptr [g_zm_shot_seq] */
+    tramp[o++] = 0xFF;
+    tramp[o++] = 0x05;
+    const uint32_t seq_addr = (uint32_t)(uintptr_t)&g_zm_shot_seq;
+    std::memcpy(tramp + o, &seq_addr, 4);
+    o += 4;
+    /* Replay the overwritten prologue instructions. */
+    if (pen_variant) {
+        tramp[o++] = 0x81;
+        tramp[o++] = 0xEC;
+        const uint32_t frame = 0x114;
+        std::memcpy(tramp + o, &frame, 4);
+        o += 4;
+    } else {
+        tramp[o++] = 0x83;
+        tramp[o++] = 0xEC;
+        tramp[o++] = 0x58;
+    }
+    tramp[o++] = 0x0F;
+    tramp[o++] = 0x57;
+    tramp[o++] = 0xC0;
+    /* jmp site + 9 */
+    tramp[o++] = 0xE9;
+    const int32_t back = (int32_t)((intptr_t)(site + 9) - (intptr_t)(tramp + o + 4));
+    std::memcpy(tramp + o, &back, 4);
+    o += 4;
+
+    DWORD old_protect = 0;
+    if (!VirtualProtect((LPVOID)site, 9, PAGE_EXECUTE_READWRITE, &old_protect)) {
+        return false;
+    }
+    uint8_t patch[9];
+    patch[0] = 0xE9;
+    const int32_t rel = (int32_t)((intptr_t)tramp - (intptr_t)(site + 5));
+    std::memcpy(patch + 1, &rel, 4);
+    patch[5] = 0x90;
+    patch[6] = 0x90;
+    patch[7] = 0x90;
+    patch[8] = 0x90;
+    std::memcpy((void *)site, patch, sizeof(patch));
+    DWORD ignored = 0;
+    VirtualProtect((LPVOID)site, 9, old_protect, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)site, 9);
+    *tramp_out = tramp;
+    return true;
+}
+
+bool MemoryCheats::install_shot_hook()
+{
+    const uintptr_t pen_site = mem::pattern_scan(kBulletPenPattern);
+    const uintptr_t nopen_site = mem::pattern_scan(kBulletNoPenPattern);
+    int installed = 0;
+    if (pen_site != 0) {
+        void *tramp = nullptr;
+        if (patch_bullet_entry(pen_site, true, &tramp)) {
+            installed++;
+            ZM_LOG_INFO("Shoot hook: bullet trace 0x%08lx hooked (trampoline=%p)",
+                        (unsigned long)pen_site, tramp);
+        }
+    }
+    if (nopen_site != 0) {
+        void *tramp = nullptr;
+        if (patch_bullet_entry(nopen_site, false, &tramp)) {
+            installed++;
+            ZM_LOG_INFO("Shoot hook: non-penetrating bullet trace 0x%08lx hooked (trampoline=%p)",
+                        (unsigned long)nopen_site, tramp);
+        }
+    }
+    shot_hooks_installed_ = installed;
+    if (installed == 0) {
+        ZM_LOG_WARN("Shoot hook: bullet trace patterns not found; Shoot Through Walls unavailable");
+    }
+    return installed > 0;
+}
+
 bool MemoryCheats::install_damage_hook()
 {
     const uintptr_t site = mem::pattern_scan(kGDamagePattern);
@@ -359,6 +468,7 @@ bool MemoryCheats::resolve()
     if (install_ammo_hook()) {
         ammo_ready_ = true;
     }
+    shot_hook_ok_ = install_shot_hook();
     return resolved();
 }
 
@@ -915,6 +1025,52 @@ int MemoryCheats::kill_all_zombies()
         killed++;
     }
     return killed;
+}
+
+bool MemoryCheats::shoot_through_hit(int entity_index, int damage)
+{
+    if (!zombie_ready() || entity_index < 0 || (uint32_t)entity_index >= kMaxEntities || damage <= 0) {
+        return false;
+    }
+    uint8_t *ent = reinterpret_cast<uint8_t *>(entity_list_) + (size_t)entity_index * kEntitySize;
+    int16_t type = 0;
+    int32_t health = 0;
+    std::memcpy(&type, ent + kEntityType, sizeof(type));
+    std::memcpy(&health, ent + kEntityHealth, sizeof(health));
+    if (type != kEntityTypeActor || health <= 0) {
+        return false;
+    }
+    GDamageFn damage_fn = g_damage_orig_fn != nullptr ? g_damage_orig_fn : g_damage_;
+    if (damage_fn == nullptr) {
+        return false;
+    }
+    float feet[3] = { 0.0f, 0.0f, 0.0f };
+    std::memcpy(feet, ent + kEntityPos1, sizeof(feet));
+    float point[3] = { feet[0], feet[1], feet[2] + 48.0f };
+    float dir[3] = { 0.0f, 0.0f, 1.0f };
+    float ppos[3] = { 0.0f, 0.0f, 0.0f };
+    if (read_position(ppos)) {
+        dir[0] = point[0] - ppos[0];
+        dir[1] = point[1] - ppos[1];
+        dir[2] = point[2] - ppos[2];
+        const float len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (len > 1e-3f && std::isfinite(len)) {
+            dir[0] /= len;
+            dir[1] /= len;
+            dir[2] /= len;
+        } else {
+            dir[0] = 0.0f;
+            dir[1] = 0.0f;
+            dir[2] = 1.0f;
+        }
+    }
+    void *player_entity = reinterpret_cast<void *>(entity_list_);
+    /* Same calling convention as Kill All: mod = 0 (MOD_UNKNOWN is dropped by
+     * G_Damage), hitloc table index -1 (none) applies full damage. The
+     * original function (bypassing our hook) is used so the ghost hit does
+     * not count as a "real" hit or get scaled twice. */
+    damage_fn(ent, player_entity, player_entity, dir, point, damage, 0, 0, -1, 0, 0, 0, 0);
+    return true;
 }
 
 int MemoryCheats::weaken_zombies()

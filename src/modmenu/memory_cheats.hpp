@@ -46,6 +46,15 @@ struct DamageMultiplier {
 };
 extern DamageMultiplier g_zm_damage;
 
+/* Shared with the bullet hooks used by Shoot Through Walls:
+ *   g_zm_shot_seq        incremented once per player bullet/pellet fired
+ *                        (hooks on the engine bullet trace entry points).
+ *   g_zm_bullet_hit_seq  incremented once per real player -> zombie G_Damage.
+ * The shoot-through bridge compares both counters to detect shots that were
+ * stopped by world geometry and applies the bullet damage directly. */
+extern volatile uint32_t g_zm_shot_seq;
+extern volatile uint32_t g_zm_bullet_hit_seq;
+
 class MemoryCheats {
 public:
     bool resolve();
@@ -85,6 +94,11 @@ public:
     int alive_zombie_count() const;
     int alive_zombie_max_health() const; /* highest max HP among alive actors */
     int kill_all_zombies();      /* lethal G_Damage on every alive ET_ACTOR */
+    /* Shoot Through Walls bridge: apply one bullet hit (engine G_Damage) to
+     * the ET_ACTOR at entity index `entity_index`. Returns true when the
+     * entity was a valid living zombie and the hit was submitted. */
+    bool shoot_through_hit(int entity_index, int damage);
+    bool shoot_hook_ready() const { return shot_hook_ok_; }
     int weaken_zombies();        /* health + max health -> 1 */
     void set_zombie_freeze(bool freeze);
     int apply_zombie_freeze();   /* called each frame while freeze is active */
@@ -127,6 +141,8 @@ private:
     uintptr_t ammo_site_ = 0;
     void *ammo_trampoline_ = nullptr;
     bool ammo_hook_ok_ = false;
+    bool shot_hook_ok_ = false; /* bullet-trace counter hooks installed */
+    int shot_hooks_installed_ = 0;
 
     typedef void (__cdecl *GDamageFn)(void *targ, void *inflictor, void *attacker,
                                       float *dir, float *point, int damage, int dflags,
@@ -151,6 +167,7 @@ private:
     bool write_perk_bits(uint32_t add_mask, uint32_t clear_mask);
 
     bool install_ammo_hook();
+    bool install_shot_hook();
     bool install_damage_hook();
 };
 

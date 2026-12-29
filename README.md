@@ -85,10 +85,19 @@ anti-cheat.
     and **Third Person Camera** toggle + distance slider 60–300
     (`cg_thirdPerson` / `cg_thirdPersonRange`, default 120) — both verified
     live and restored to engine defaults when reset.
-  - **Shoot Through Walls**: does not work — writing the engine penetration
-    dvars (`penetrationCount*` = 5) has no effect even with penetrating
-    weapons in live tests, so no toggle is shown (kept as research notes in
-    `docs/offset-research.md`).
+  - **Weapons tab**: **Shoot Through Walls** toggle (`[weapons]
+    shoot_through_walls`). The engine's penetration dvars alone are not
+    enough (bullets still stop at walls), so the mod hooks both engine
+    bullet-trace entry points (`0x7D3CD0` / `0x7D42F0`) to count every
+    bullet/pellet fired and counts real player→zombie `G_Damage` hits. A
+    shot that was fired with the crosshair on a zombie (same angular test as
+    the triggerbot) and produced no real hit within 120 ms was stopped by
+    world geometry, so the mod applies the bullet's damage (100 per shot)
+    directly to that zombie through `G_Damage`. Real hits are never doubled;
+    works for manual fire and triggerbot fire with any weapon. Verified
+    live: 19+ blocked shots applied damage, zombie HP 150 → 50 after one
+    ghost hit, kills and points counted normally. The penetration dvars are
+    also raised to their registered max (5) while the toggle is on.
   - **In-game guide panel** (top-left, configurable `[guide]` section):
     title, multi-line instructions, optional live `STATUS` line and optional
     auto-snapshot interval. Hidden while the mod lobby is open.

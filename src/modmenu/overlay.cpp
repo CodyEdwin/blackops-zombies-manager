@@ -1298,10 +1298,10 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     tunables.fov = g_app.cfg.camera_fov;
     tunables.third_person = g_app.cfg.camera_third_person;
     tunables.third_person_range = g_app.cfg.camera_third_person_range;
-    /* Shoot Through Walls: dvar writes alone do not make bullets pass walls
-     * (tested live with the dvar max and multiple weapons: still blocked), so
-     * the feature is forced off until a real implementation exists. */
-    tunables.shoot_through_walls = false;
+    /* Optional engine penetration dvar bump (returns to base values when the
+     * setting is off). The actual wall penetration is applied by the
+     * Shoot Through Walls bridge in Cheats::tick_shoot_through_walls. */
+    tunables.shoot_through_walls = g_app.cfg.shoot_through_walls;
     g_app.bridge.apply_dvar_tunables(tunables);
     g_app.bridge.jump_boost().apply(g_app.cfg.player_super_jump ? g_app.cfg.player_jump_mult
                                                                 : 1.0);
@@ -1317,6 +1317,8 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     if (g_app.cheats) {
         g_app.cheats->tick_finish_round();
         g_app.cheats->tick_triggerbot(g_app.world.state(), g_app.cfg, g_app.show_menu);
+        g_app.cheats->tick_shoot_through_walls(g_app.world.state(), g_app.cfg,
+                                               g_app.show_menu);
     }
 
     static bool logged_first_frame = false;

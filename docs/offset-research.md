@@ -243,21 +243,30 @@ above the captured baseline; at that point clearing stops.
 - **Triggerbot burst control (v0.5.0):** `triggerbot_burst` (1–10) and
   `triggerbot_burst_gap_ms` (40–500). Verified live with always-on aimbot:
   burst=1 fired 24 `+attack` taps in 5 s; burst=3 gap 400 ms fired 12 in 5 s.
-- **Shoot Through Walls (v0.6.0, does not work):** `penetrationCount`,
-  `penetrationCount_allies`, `penetrationCount_axis` (bases 2/0/0, written
-  to the registered max 5 and read back live) have no effect — live testing
-  with multiple weapons showed bullets still stop at walls (only the first
-  few zombies in line of sight die). `sv_SuperPenetrate` /
-  `bullet_penetrationEnabled` are registered in the exe dvar table, but the
-  dvar pointers they store (globals `0x247fed4` / `0x1c01848`) are never
-  referenced by code, so setting them cannot work in this build. Bullet
-  penetration is decided inside the engine function at `0x7d3cd0`
-  (reads `penetrationCount` at `0x2899d0c` → value at `+0x18`, team dvar
-  `0x2866fb0`/`0x2866fb8`, then traces with `0x7d38b0`/`0x42d560` and
-  `0x7d3570`). The toggle was removed from the Weapons tab and the feature
-  forced off; a working implementation needs a hook of `0x7d3cd0` / its
-  trace helpers or a damage bridge that applies weapon damage to a zombie
-  under the crosshair while firing.
+- **Shoot Through Walls (v0.6.0 dvar attempt failed → v0.6.1 works via
+  damage bridge):**
+  - What does not work: `penetrationCount`, `penetrationCount_allies`,
+    `penetrationCount_axis` (bases 2/0/0, registered max 5) at max have no
+    effect — bullets still stop at walls even with penetrating weapons.
+    `sv_SuperPenetrate` / `bullet_penetrationEnabled` are registered in the
+    exe dvar table, but the pointer globals they store (`0x247fed4` /
+    `0x1c01848`) are never read by code. The penetration decision lives in
+    the engine bullet function `0x7d3cd0` (reads `penetrationCount` at
+    `0x2899d0c` → value `+0x18`, team dvar `0x2866fb0`/`0x2866fb8`; its
+    only caller is the weapon-fire routine at `0x4627b5`, with a
+    non-penetrating twin `0x7d42f0` called from `0x4627c8`).
+  - What works (v0.6.1): both bullet-trace entries are hooked with 9-byte
+    jmp patches whose trampolines `inc [g_zm_shot_seq]` and replay the
+    overwritten `sub esp, imm` + `xorps xmm0,xmm0` prologue. The G_Damage
+    hook increments `g_zm_bullet_hit_seq` for every real player → zombie
+    hit. `Cheats::tick_shoot_through_walls` runs each frame: real hits
+    resolve pending shots; shots with no real hit get a pending ghost hit
+    when the crosshair is on a zombie (triggerbot's angular test); after
+    120 ms unmatched ghosts call `MemoryCheats::shoot_through_hit`, which
+    invokes the original `G_Damage` (bypassing the hook) for 100 damage with
+    mod 0 / hitloc -1. Verified live: hooks at `0x7d3cd0`/`0x7d42f0`,
+    19+ ghost hits in ~45 s of auto-fire, zombie HP 150 → 50 after one
+    ghost hit, kills/points normal.
 - **Chams research (v0.6.0, unresolved — feature ships disabled):**
   - D3D9 device vtable indices confirmed in Wine `d3d9.h`: 81 DrawPrimitive,
     82 DrawIndexedPrimitive, 83 DrawPrimitiveUP, 84 DrawIndexedPrimitiveUP,

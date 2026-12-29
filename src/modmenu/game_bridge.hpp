@@ -74,6 +74,11 @@ public:
     int alive_zombie_max_health() const { return memory_.alive_zombie_max_health(); }
     int kill_all_zombies() { return memory_.kill_all_zombies(); }
     int weaken_zombies() { return memory_.weaken_zombies(); }
+    bool shoot_hook_ready() const { return memory_.shoot_hook_ready(); }
+    bool shoot_through_hit(int entity_index, int damage)
+    {
+        return memory_.shoot_through_hit(entity_index, damage);
+    }
     void set_zombie_freeze(bool freeze) { memory_.set_zombie_freeze(freeze); }
     int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
 

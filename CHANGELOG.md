@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.6.1] - 2026-12-29
+
+### Added — Shoot Through Walls (working)
+
+- **Shoot Through Walls** (Weapons tab, `[weapons] shoot_through_walls`) now
+  actually works. The engine penetration dvars alone were proven useless
+  (bullets still stop at walls even at the registered max with penetrating
+  weapons), so the feature is implemented as a shot/damage bridge:
+  - Both engine bullet-trace entry points (`0x7D3CD0` penetrating and
+    `0x7D42F0` non-penetrating variant) are hooked with 9-byte jmp patches;
+    the trampolines increment a shot counter and replay the overwritten
+    instructions. The `G_Damage` hook counts real player → zombie hits.
+  - Each frame `Cheats::tick_shoot_through_walls` compares the counters: a
+    shot fired with the crosshair on a zombie (triggerbot angular test) that
+    produced no real hit within 120 ms was stopped by world geometry, so the
+    bullet's damage (100 per shot) is applied to that zombie directly through
+    the engine `G_Damage` (mod 0, hitloc -1) — kills, points and round
+    progression run normally. Real hits are never doubled; works for manual
+    fire and triggerbot fire with any weapon.
+  - Verified live: hooks installed at both addresses, 19+ ghost hits in
+    ~45 s of auto-fire, a zombie's HP went 150 → 50 after one ghost hit,
+    points/kills counted normally (1913 points mid-round).
+  - The penetration dvars are additionally raised to their registered max
+    (5) while the toggle is on.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added — In-game guide panel, one-key diagnostics, tunable fixes
@@ -24,17 +49,9 @@ semantic versioning.
   position / screen box, and a rolling ~3 s per-frame trace (yaw/pitch,
   right-mouse message state, aimbot active, target, foreground, zombie
   count). Log timestamps now include milliseconds.
-- **Shoot Through Walls — does not work (no UI toggle shipped)**:
-  writing the engine penetration dvars `penetrationCount`,
-  `penetrationCount_allies`, `penetrationCount_axis` to the registered
-  maximum (5) through `DvarTunables` works and reads back live, but live
-  testing (multiple weapons, dvar at max) showed bullets still do not pass
-  through walls. The toggle was removed from the Weapons tab and the feature
-  is forced off; `[weapons] shoot_through_walls` is kept only as a reserved
-  config key. `sv_SuperPenetrate` and `bullet_penetrationEnabled` exist in
-  the exe's dvar table but their dvar pointers are never read by code, so
-  they are dead in this build. A working version needs a real hook of the
-  engine's bullet trace / penetration routine, or a damage bridge.
+- **Shoot Through Walls — dvar attempt did not work; implemented properly in
+  0.6.1 (see below)**: writing `penetrationCount*` to 5 reads back live but
+  does not let bullets pass walls.
 - **Experimental Chams** (ESP tab, `[chams]`): `chams_enabled`, `chams_color`
   (8-colour palette), `chams_through_walls`. A D3D9
   `DrawIndexedPrimitive` hook learns character-atlas textures at runtime and
