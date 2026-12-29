@@ -12,6 +12,12 @@ the manager's Hotkeys page shows the current bindings from `config.ini`.
   and press **V** (knife).
 - **Keyboard hotkey fallback:** `+` (configurable as `toggle_menu`).
 - The game **pauses** while the lobby is open; closing it resumes gameplay.
+- A software cursor arrow is drawn by the overlay while the lobby / mod
+  menu is open (the game hides the OS cursor in fullscreen).
+- While the lobby is on screen the stock frontend frame is cleared and its
+  input is swallowed, so the lobby is the only menu visible.
+- In a live match, **Esc** opens the mod menu instead of the stock pause
+  menu; **Esc** again closes it and resumes the match.
 - **Controller navigation:** D-pad moves the selection / focuses controls,
   **A** selects, **B** returns to the main list or closes the lobby from the
   main list, **LB/RB** switches category inside a submenu.

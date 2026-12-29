@@ -42,6 +42,9 @@ anti-cheat.
     or keyboard/mouse hold **right mouse + V**. Also toggles with a
     configurable hotkey (default `+`).
   - Game **pauses while the lobby is open** and resumes when it closes.
+    A visible software cursor is drawn in menus; **Esc** opens/closes the mod
+    menu in a live match (stock pause menu suppressed); the stock frontend
+    frame is cleared while the lobby is up.
   - Controller navigation: **D-pad** navigate, **A** select, **B** back/close,
     **LB/RB** change category. Keyboard Up/Down/Enter/Esc and the mouse also
     work; hover selection waits for real pointer movement so the centred Wine

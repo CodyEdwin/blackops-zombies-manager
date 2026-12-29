@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.7.1] - 2026-12-29
+
+### Fixed — visible menu cursor, stock frontend suppression, pause-menu takeover
+
+- **Software cursor in menus**: while the BLACK OPS ZOMBIES lobby or the cheat
+  menu is interactive, ImGui draws its own cursor arrow at the real mouse
+  position (`io.MouseDrawCursor`). Fullscreen Black Ops hides the OS cursor and
+  `ShowCursor`/`SetCursor` alone did not bring it back under Wine; the lobby and
+  mod menu are now fully mouse-usable with a visible pointer.
+- **Stock frontend suppressed**: while the lobby is on screen the back buffer is
+  cleared to near-black every frame before the lobby is drawn, so no stock
+  frontend frame (scene or stock menu pixels) survives underneath. Input is
+  still consumed by the lobby.
+- **Escape pause-menu takeover**: in a live match, **Esc** opens and closes the
+  ImGui mod menu and is consumed before the engine sees it, so the stock pause
+  menu no longer appears; opening still submits the `pause` command and closing
+  resumes.
+- **Diagnostics / test hooks**: `ZOMBIES_MANAGER_DIAG_BLANK_LOBBY=1` keeps
+  suppression active but skips drawing the lobby (proves the stock frontend is
+  gone); `ZOMBIES_MANAGER_NO_LOBBY=1` disables the ImGui lobby for native
+  frontend experiments.
+- Docs: cursor, Esc pause takeover and suppression notes in README and
+  `docs/cheats-and-hotkeys.md`.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added — In-game BLACK OPS ZOMBIES lobby, game modes, unofficial modding tools

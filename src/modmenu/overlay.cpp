@@ -80,6 +80,15 @@ struct AppState {
     bool cursor_released = false;
     bool menu_pause_sent = false;
     bool prev_toggle_gesture = false;
+    /* Stock frontend suppression: while the lobby is up the back buffer is
+     * cleared before our menu is drawn so no stock frontend pixels remain. */
+    bool frontend_cleared_logged = false;
+    /* Diagnostic: keep suppression active but skip drawing the lobby, so a
+     * screenshot proves the stock frontend is really gone (blank screen). */
+    bool diag_blank_lobby = false;
+    /* Native-menu testing: skip creating the ImGui lobby so the stock
+     * frontend (with native menu overrides from patch.ff) shows through. */
+    bool no_lobby = false;
 
     ZMConfig cfg;
     HotkeyManager hotkeys;
@@ -606,6 +615,27 @@ LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         }
     }
 
+    /* Pause menu takeover: in a live match Escape opens/closes our ImGui menu
+     * and is consumed, so the engine never opens its stock pause menu. */
+    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wparam == VK_ESCAPE &&
+        !g_app.key_down[VK_ESCAPE]) {
+        g_app.key_down[VK_ESCAPE] = true;
+        if (g_app.show_menu) {
+            g_app.show_menu = false;
+            ZM_LOG_INFO("Pause menu: Escape closed the ImGui menu (stock pause suppressed)");
+            return 0;
+        }
+        const bool in_match = g_app.lobby != nullptr && g_app.world.state().valid;
+        if (in_match) {
+            g_app.show_menu = true;
+            if (g_app.menu) {
+                g_app.menu->on_menu_opened();
+            }
+            ZM_LOG_INFO("Pause menu: Escape opened the ImGui menu (stock pause suppressed)");
+            return 0;
+        }
+    }
+
     /* Message-based hotkey dispatch: works on key-down regardless of whether
      * GetAsyncKeyState polling catches the tap under Wine. */
     if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
@@ -969,6 +999,20 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
         g_app.auto_stage = 0;
         g_app.auto_since = 0;
     }
+    char env_blank[8] = {};
+    DWORD blank_len = GetEnvironmentVariableA("ZOMBIES_MANAGER_DIAG_BLANK_LOBBY", env_blank,
+                                              (DWORD)sizeof(env_blank));
+    if (blank_len > 0 && strcmp(env_blank, "1") == 0) {
+        g_app.diag_blank_lobby = true;
+        ZM_LOG_INFO("Diagnostic: lobby drawing disabled; stock frontend suppression stays on");
+    }
+    char env_nolobby[8] = {};
+    DWORD nolobby_len = GetEnvironmentVariableA("ZOMBIES_MANAGER_NO_LOBBY", env_nolobby,
+                                                (DWORD)sizeof(env_nolobby));
+    if (nolobby_len > 0 && strcmp(env_nolobby, "1") == 0) {
+        g_app.no_lobby = true;
+        ZM_LOG_INFO("Native frontend mode: ImGui lobby disabled (stock frontend drives menus)");
+    }
     ZM_LOG_INFO("Config path: %s (loaded=%d) hwnd=%p auto_map='%s'",
                 g_app.cfg.path.c_str(), cfg_loaded ? 1 : 0, (void *)hwnd,
                 g_app.auto_map.c_str());
@@ -997,7 +1041,7 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
     g_app.cheats = std::make_unique<Cheats>(&g_app.bridge);
     g_app.menu = std::make_unique<ModMenu>(*g_app.cheats, g_app.hotkeys, g_app.cfg,
                                            g_app.bridge, &g_app.aimbot);
-    if (g_app.auto_map.empty()) {
+    if (g_app.auto_map.empty() && !g_app.no_lobby) {
         /* Normal start: the mod's own BLACK OPS ZOMBIES lobby replaces the
          * stock frontend; no launcher-side map automation is involved. */
         g_app.lobby = std::make_unique<LobbyMenu>();
@@ -1449,6 +1493,20 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     }
     const bool lobby_on = lobby_ui_active();
     const bool ui_block = g_app.show_menu || lobby_on;
+    /* Stock frontend suppression: while the BLACK OPS ZOMBIES lobby is up it
+     * replaces the stock frontend completely. The engine renders its frontend
+     * scene and stock menu into the back buffer before Present is reached, so
+     * wipe the buffer before drawing our lobby. No stock menu pixels survive
+     * and the lobby is the only UI on screen. */
+    if (lobby_on) {
+        device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(8, 6, 5), 1.0f, 0);
+        if (!g_app.frontend_cleared_logged) {
+            g_app.frontend_cleared_logged = true;
+            ZM_LOG_INFO("Frontend suppressed: clearing the stock frontend frame under the lobby");
+        }
+    } else {
+        g_app.frontend_cleared_logged = false;
+    }
     /* Active game mode: the lobby selection, or Standard for launcher-driven
      * map starts (where the lobby is not used). */
     const GameModeInfo &gm = g_app.lobby != nullptr ? game_modes::at(g_app.lobby->mode())
@@ -1659,6 +1717,13 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         g_app.menu_pause_sent = false;
     }
     update_cursor(ui_block);
+    if (g_app.imgui_ready) {
+        /* Software cursor for menus. Fullscreen Black Ops owns/hides the OS
+         * cursor and under Wine ShowCursor/SetCursor alone does not reliably
+         * bring it back, so while the lobby or the cheat menu is interactive
+         * ImGui draws its own arrow at io.MousePos inside the frame. */
+        ImGui::GetIO().MouseDrawCursor = ui_block;
+    }
 
     /* ESP/HUD visuals, the FOV ring, custom crosshair, radar and perk badges
      * need ImGui frames even with the mod menu closed (no input is routed to
@@ -1688,7 +1753,7 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         }
         bool lobby_open_mod_menu = false;
         bool lobby_quit = false;
-        if (lobby_on && g_app.lobby) {
+        if (lobby_on && g_app.lobby && !g_app.diag_blank_lobby) {
             g_app.lobby->draw(g_app.bridge, g_app.cfg, g_app.show_menu, lobby_open_mod_menu,
                               lobby_quit);
         }

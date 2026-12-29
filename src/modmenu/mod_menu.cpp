@@ -621,6 +621,12 @@ void ModMenu::draw(bool &show_menu)
 {
     ImGuiIO &io = ImGui::GetIO();
 
+    /* Opaque backdrop so the menu is the only thing on screen: the engine's
+     * own pause screen (brought up by the "pause" console command) and the
+     * game view are hidden behind it. */
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize,
+                                                  IM_COL32(8, 6, 5, 255));
+
     /* Controller navigation of the lobby/submenus. */
     poll_controller(show_menu);
     if (selected_tab_ >= kTabCount) {
