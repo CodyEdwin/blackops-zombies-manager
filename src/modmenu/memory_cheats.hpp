@@ -88,6 +88,9 @@ public:
     int weaken_zombies();        /* health + max health -> 1 */
     void set_zombie_freeze(bool freeze);
     int apply_zombie_freeze();   /* called each frame while freeze is active */
+    /* Teleport every living zombie to a ring around the player (72-96 units).
+     * Writes the same origin + interpolated-origin fields Freeze pins. Returns
+     * the number of zombies moved. */
     int teleport_zombies_to_player();
 
     /* Nearest alive zombie position (for teleport-to-zombie), offset slightly

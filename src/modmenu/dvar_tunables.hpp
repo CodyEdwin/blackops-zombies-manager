@@ -28,6 +28,9 @@
  * On top of the raw dvar values this module exposes the mod-menu tunables:
  *   - g_speed                  (player speed multiplier 1.0x .. 3.0x)
  *   - player_sprintUnlimited   (Infinite Sprint toggle)
+ *   - player_sprintSpeedScale  (Sprint speed scale 1.0 .. 3.0, base 1.5)
+ *   - player_backSpeedScale    (Backpedal speed scale 0.5 .. 1.5, base 0.7)
+ *   - player_strafeSpeedScale  (Strafe speed scale 0.5 .. 1.5, base 0.8)
  *   - player_meleeRange / player_bayonetRange (Melee range multiplier 1..5x)
  *   - player_meleeWidth        (Melee width multiplier 1..5x)
  *   - bg_fallDamageMinHeight / bg_fallDamageMaxHeight (No Fall Damage toggle)
@@ -59,6 +62,10 @@ struct DvarTunableState {
     bool no_recoil = false;
     bool no_sway = false;
     bool no_fog = false;
+    /* [player] movement speed scales (absolute dvar values; defaults shown) */
+    double sprint_speed_scale = 1.5; /* 1.0 .. 3.0 (player_sprintSpeedScale) */
+    double back_speed_scale = 0.7;   /* 0.5 .. 1.5 (player_backSpeedScale) */
+    double strafe_speed_scale = 0.8; /* 0.5 .. 1.5 (player_strafeSpeedScale) */
     /* [camera] */
     double fov = 65.0;                 /* 55 .. 120 degrees (base 65) */
     bool third_person = false;
@@ -87,6 +94,9 @@ private:
         kFallMax,
         kViewKick,
         kWeaponSway,
+        kSprintSpeed,
+        kBackSpeed,
+        kStrafeSpeed,
         kCgFov,
         kThirdPerson,
         kThirdPersonRange,

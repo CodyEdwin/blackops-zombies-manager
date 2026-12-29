@@ -63,8 +63,11 @@ anti-cheat.
     (0–5°) and smooth camera steering through a verified view-angle hook.
     Default mode only engages while aiming down sights (LT / right mouse);
     can be switched to Always On, with FOV/max-distance/smoothing sliders.
-    **Triggerbot** with delay (0–300 ms) and chance (1–100%) fires short
-    `+attack`/`-attack` taps when the crosshair rests on a zombie.
+    **Triggerbot** with delay (0–300 ms), chance (1–100%) and burst
+    settings (**burst shots** 1–10, **burst gap** 40–500 ms) fires short
+    `+attack`/`-attack` taps when the crosshair rests on a zombie (verified
+    live: burst=1 vs burst=3 gap 400 ms changed the fire rate 24 → 12 taps
+    per 5 s).
   - **ESP / Visuals**: red target boxes with names (`Zombie` / `Crawler`),
     health text + bars, distance, optional snaplines, a top-right **radar**
     of nearby zombies, a custom crosshair, the aimbot FOV circle, and
@@ -73,10 +76,10 @@ anti-cheat.
   - **Player tunables** (each with its own toggle/slider): speed multiplier
     1–3x (`g_speed`), **Infinite Sprint**, **No Fall Damage**, **No Recoil**,
     **No Weapon Sway**, **Melee range multiplier** 1–5x, **Melee width
-    multiplier** 1–5x (`player_meleeWidth`) and **Super Jump** toggle +
-    1–4x jump-strength slider (a one-shot origin-Z impulse at jump takeoff,
-    verified live: 3x gave a ~189-unit rise vs ~65–76 natural) — dvar-backed
-    and written live. **Teleport To Nearest Zombie** joins the teleport slots;
+    multiplier** 1–5x (`player_meleeWidth`), **Super Jump** toggle +
+    1–4x jump-strength slider, and sprint / strafe / backpedal speed-scale
+    sliders (dvar-backed, values verified live) — written live. **Teleport To
+    Nearest Zombie** and **Group Zombies Around Me** join the teleport slots;
     console `god` / `noclip` remain.
   - **Camera tab**: **Field of view** slider 55–120° (`cg_fov`, default 65)
     and **Third Person Camera** toggle + distance slider 60–300

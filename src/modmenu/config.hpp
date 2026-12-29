@@ -37,6 +37,8 @@ struct ZMConfig {
     bool        triggerbot_enabled = false;
     int         triggerbot_delay_ms = 60; /* 0..300 ms on-target delay */
     int         triggerbot_chance = 100;  /* 1..100 percent per burst */
+    int         triggerbot_burst = 1;     /* 1..10 taps per burst */
+    int         triggerbot_burst_gap_ms = 90; /* 40..500 ms between burst taps */
 
     /* [esp] (edited in the in-game ESP tab, persisted by the overlay). */
     bool        esp_enabled = false;
@@ -63,6 +65,9 @@ struct ZMConfig {
     bool        player_super_jump = false;  /* jump launch velocity impulse */
     double      player_jump_mult = 2.0;     /* 1.0 .. 4.0 jump strength */
     double      player_melee_width_mult = 1.0; /* 1.0 .. 5.0 melee width scale */
+    double      player_sprint_speed_scale = 1.5; /* 1.0 .. 3.0 (base 1.5) */
+    double      player_back_speed_scale = 0.7;   /* 0.5 .. 1.5 (base 0.7) */
+    double      player_strafe_speed_scale = 0.8; /* 0.5 .. 1.5 (base 0.8) */
 
     /* [camera] field of view + third-person camera (dvars). */
     double      camera_fov = 65.0;                 /* 55 .. 120 degrees */

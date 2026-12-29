@@ -66,6 +66,7 @@ public:
     ActionResult save_position(int slot);
     ActionResult teleport_to_slot(int slot);
     ActionResult teleport_to_zombie();
+    ActionResult group_zombies();
 
     /* Public UI state (edited directly by mod_menu.cpp widgets). */
     bool god_on = false;
@@ -108,6 +109,7 @@ private:
     unsigned long trigger_seen_since_ms_ = 0;
     unsigned long trigger_release_at_ms_ = 0;
     unsigned long trigger_cooldown_until_ms_ = 0;
+    int burst_remaining_ = 0; /* taps still to fire in the current triggerbot burst */
     bool instakill_on_ = false;
     unsigned long instakill_until_ms_ = 0;
 

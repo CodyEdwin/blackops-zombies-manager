@@ -43,7 +43,7 @@ applicable/not feasible in solo offline.
 | Keybind / hold vs toggle | **[done]** | ADS Only (hold LT / right mouse) vs Always On; triggerbot has its own toggle + hotkeyable state via config. |
 | Prediction / lead | **[done]** | Per-zombie feet velocity is tracked each frame in `world.cpp`; Lead slider 0–250 ms advances the aim point by `velocity × lead`. |
 | Triggerbot | **[done]** | Fires `+attack` / `-attack` through the Cbuf bridge when the crosshair rests on a zombie body (angular body-width tolerance); configurable delay 0–300 ms and chance 1–100%. Verified live without any mouse press. |
-| Burst control | **[next]** | Extend triggerbot with a burst count / inter-shot gap option; the 70 ms tap + 90 ms cooldown already approximates controlled taps. |
+| Burst control | **[done]** | Triggerbot settings **Triggerbot burst shots** (1–10 taps per burst, default 1) and **Triggerbot burst gap** (40–500 ms, default 90) in the Aimbot tab / `[aimbot]` (`triggerbot_burst`, `triggerbot_burst_gap_ms`). Delay and chance are rolled once per burst; each burst continues while the crosshair stays on a zombie. Verified live: burst=1 fired 24 `+attack` taps in 5 s; burst=3 gap 400 ms fired 12 in 5 s (ratio 2.0 as expected). |
 | Visibility / raycast check | **[research]** | Needs an engine line trace function (or actor visibility flag) to avoid locking/shooting through walls; current triggerbot uses angular tolerance only. |
 | Silent aim / PSilent | **[n/a] / [research]** | "Server-side" hits do not exist in solo offline; closest feasible approach is an in-process bullet-trace/hit-registration hook — advanced, deferred. |
 
@@ -63,10 +63,11 @@ applicable/not feasible in solo offline.
 | No fall damage | **[done]** | Toggle in Player tab sets `bg_fallDamageMinHeight` / `bg_fallDamageMaxHeight` to 100000 and restores 128 / 350; dvar writes verified live. |
 | Infinite sprint | **[done]** | Toggle in Player tab sets `player_sprintUnlimited` 1 / 0; dvar value verified live. |
 | Anti-flash / anti-stun | **[n/a]** | Zombies do not use flash/stun effects in solo. |
-| Teleport to enemy / waypoint | **[done]** | **Teleport To Nearest Zombie** row in the Teleport tab: finds the closest live ET_ACTOR in the entity snapshot and writes the player origin 32 units toward the player from its feet (uses the verified position write). |
+| Teleport to enemy / waypoint | **[done]** | **Teleport To Nearest Zombie** row in the Teleport tab: finds the closest live ET_ACTOR in the entity snapshot and writes the player origin 32 units toward the player from its feet (uses the verified position write). **Group Zombies Around Me** (v0.5.0) moves every living zombie to a ring 72–96 units around the player (origin `+0x18` and interpolated copy `+0x11C`, z = player z − 2.5); verified live: 6 zombies went from 285–730 units to exactly 72/96 units around the player. |
 | No recoil | **[done]** | Toggle in Player tab sets `bg_viewKickScale` to 0.0 and restores 0.20; dvar value verified live. |
 | No weapon sway | **[done]** | Toggle in Player tab sets `anim_disableWeaponSway` to 1 and restores 0; dvar value verified live. |
 | Low gravity / world physics | **[research]** | `bg_gravity` can be added as its own slider; its effect on bullets/ragdolls/fall speed was not measured yet (it does not affect the player jump — see Super jump above). |
+| Sprint / strafe / backpedal speed scales | **[done]** | Player tab sliders **Sprint speed scale** 1.0–3.0 (`player_sprintSpeedScale`, base 1.5), **Strafe speed scale** 0.5–1.5 (`player_strafeSpeedScale`, base 0.8) and **Backpedal speed scale** 0.5–1.5 (`player_backSpeedScale`, base 0.7), saved in `[player]`. Dvar values verified live (2.25 / 1.10 / 1.20 applied, defaults restored as 1.50 / 0.80 / 0.70); the in-game speed effect was not conclusively isolated in a 1.2 s walk test (194.7 vs 241.3 units at 2.25 vs 1.5, both near base walk speed — likely blocked/not sprinting). |
 
 ## 4. Weapons
 

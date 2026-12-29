@@ -79,6 +79,13 @@ clickable so they can explain why the action is unavailable.
   units). Verified live at 3.0x: log `Super jump: launch vz=213, origin z
   90.5 -> 240.5 (+150, 3.00x)` and a measured jump rise of 189 units (start
   z 80.1 → 269.0). Saved in `[player]`.
+- **Sprint / Strafe / Backpedal speed scale** sliders — write
+  `player_sprintSpeedScale` (1.0–3.0, base 1.5), `player_strafeSpeedScale`
+  (0.5–1.5, base 0.8) and `player_backSpeedScale` (0.5–1.5, base 0.7).
+  Values verified live (2.25 / 1.10 / 1.20 applied and defaults restored);
+  the isolated in-game speed effect was not conclusively measured. Saved in
+  `[player]` as `player_sprint_speed_scale`, `player_strafe_speed_scale`,
+  `player_back_speed_scale`.
 - The dvar-backed player toggles/sliders are resolved at runtime by the
   dedicated `DvarTunables` module (`src/modmenu/dvar_tunables.cpp`): it finds
   each dvar's name string in the module and scans writable memory for the
@@ -209,6 +216,10 @@ clickable so they can explain why the action is unavailable.
 - **Teleport To Nearest Zombie** — finds the closest live ET_ACTOR in the
   entity array and writes the player origin 32 units toward the player from
   its feet, using the same verified origin vector.
+- **Group Zombies Around Me** — moves every living zombie onto a ring 72–96
+  units around the player (origin `+0x18` and interpolated copy `+0x11C`,
+  z = player z − 2.5). Verified live: 6 zombies went from 285–730 units away
+  to exactly 72/96 units around the player, toast `Grouped 6 zombie(s)`.
 - Saved slot coordinates are shown when present; manual **X / Y / Z** fields
   and **Apply Coordinates** write the same verified origin vector.
 
@@ -234,8 +245,9 @@ clickable so they can explain why the action is unavailable.
 - **Target Bone** — `Head` (default) or `Chest`.
 - **Target Priority** — cycles `Crosshair` (smallest angle to the crosshair),
   `Nearest` (closest distance inside the cone) or `Lowest Health`.
-- **Triggerbot** — toggle; **Triggerbot delay** (0–300 ms) and
-  **Triggerbot chance** (1–100%) sliders below.
+- **Triggerbot** — toggle; **Triggerbot delay** (0–300 ms), **Triggerbot
+  chance** (1–100%), **Triggerbot burst shots** (1–10 taps per burst, default
+  1) and **Triggerbot burst gap** (40–500 ms, default 90) sliders below.
 - **Aim FOV** — half-angle cone around the crosshair (2–90°, default 25°).
   The ring is controlled by **Aimbot FOV Circle** in the ESP tab.
 - **Max distance** — 1.5–75 m (default 30 m); farther zombies are ignored.
@@ -251,9 +263,13 @@ clickable so they can explain why the action is unavailable.
 - **Triggerbot mechanics**: when the crosshair rests within the zombie body's
   angular half-width (min 0.55°, up to 3000 units), the overlay waits the
   configured delay, rolls the chance percentage, then submits `+attack` and
-  releases it with `-attack` after 70 ms (90 ms cooldown between taps). It
-  uses Cbuf_AddText, so it works without synthesising mouse input. Verified
-  live without holding any mouse button: zombies took damage and died.
+  releases it with `-attack` after 70 ms. With burst > 1 the next tap fires
+  after the burst gap while the crosshair stays on a zombie (delay/chance are
+  rolled once per burst); after the final tap a 90 ms pause separates bursts
+  (with burst = 1 this is exactly the original single-tap behavior). It uses
+  Cbuf_AddText, so it works without synthesising mouse input. Verified live
+  without holding any mouse button: burst=1 fired 24 `+attack` taps in 5 s;
+  burst=3 with gap 400 ms fired 12 in 5 s (2.0× slower as expected).
   Limitation: it uses angular proximity only (no line-of-sight raycast yet).
 - Status line shows the hook state and the locked target index/angle/distance.
 
@@ -355,6 +371,11 @@ clickable so they can explain why the action is unavailable.
   Velocity-based scaling was tried first and had no effect on the arc.
 - **Camera** (v0.4.0): FOV and third-person camera verified live (see Camera
   Modifications above).
+- **Movement scales & Group Zombies & triggerbot bursts** (v0.5.0): sprint /
+  strafe / backpedal speed-scale dvars applied and read back; **Group Zombies
+  Around Me** verified live (6 zombies moved to 72/96-unit ring); triggerbot
+  burst count/gap verified live by fire-rate comparison (24 vs 12 taps in
+  5 s).
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
   round-number writes, power-up entity spawning and stop-spawning. Next Round
   advances by finishing the current round instead. See

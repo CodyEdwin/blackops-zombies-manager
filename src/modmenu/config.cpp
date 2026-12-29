@@ -206,6 +206,8 @@ void ZMConfig::set_defaults()
     triggerbot_enabled = false;
     triggerbot_delay_ms = 60;
     triggerbot_chance = 100;
+    triggerbot_burst = 1;
+    triggerbot_burst_gap_ms = 90;
 
     esp_enabled = false;
     esp_boxes = true;
@@ -230,6 +232,9 @@ void ZMConfig::set_defaults()
     player_super_jump = false;
     player_jump_mult = 2.0;
     player_melee_width_mult = 1.0;
+    player_sprint_speed_scale = 1.5;
+    player_back_speed_scale = 0.7;
+    player_strafe_speed_scale = 0.8;
 
     camera_fov = 65.0;
     camera_third_person = false;
@@ -374,6 +379,16 @@ bool config_load(ZMConfig &cfg)
                 if (v < 1) v = 1;
                 if (v > 100) v = 100;
                 cfg.triggerbot_chance = v;
+            } else if (iequals(key, "triggerbot_burst")) {
+                int v = std::atoi(value.c_str());
+                if (v < 1) v = 1;
+                if (v > 10) v = 10;
+                cfg.triggerbot_burst = v;
+            } else if (iequals(key, "triggerbot_burst_gap_ms")) {
+                int v = std::atoi(value.c_str());
+                if (v < 40) v = 40;
+                if (v > 500) v = 500;
+                cfg.triggerbot_burst_gap_ms = v;
             }
         } else if (section == "esp") {
             auto clampd = [](double v, double lo, double hi) {
@@ -437,6 +452,21 @@ bool config_load(ZMConfig &cfg)
                 if (v < 1.0) v = 1.0;
                 if (v > 5.0) v = 5.0;
                 cfg.player_melee_width_mult = v;
+            } else if (iequals(key, "player_sprint_speed_scale")) {
+                double v = std::atof(value.c_str());
+                if (v < 1.0) v = 1.0;
+                if (v > 3.0) v = 3.0;
+                cfg.player_sprint_speed_scale = v;
+            } else if (iequals(key, "player_back_speed_scale")) {
+                double v = std::atof(value.c_str());
+                if (v < 0.5) v = 0.5;
+                if (v > 1.5) v = 1.5;
+                cfg.player_back_speed_scale = v;
+            } else if (iequals(key, "player_strafe_speed_scale")) {
+                double v = std::atof(value.c_str());
+                if (v < 0.5) v = 0.5;
+                if (v > 1.5) v = 1.5;
+                cfg.player_strafe_speed_scale = v;
             }
         } else if (section == "camera") {
             if (iequals(key, "camera_fov")) {
@@ -516,11 +546,15 @@ bool config_save_vision(const ZMConfig &cfg)
     char trg_delay[16];
     char trg_chance[16];
     char trg_mode[16];
+    char trg_burst[16];
+    char trg_gap[16];
     snprintf(lead, sizeof(lead), "%.0f", cfg.aimbot_lead_ms);
     snprintf(jitter, sizeof(jitter), "%.2f", cfg.aimbot_jitter);
     snprintf(trg_delay, sizeof(trg_delay), "%d", cfg.triggerbot_delay_ms);
     snprintf(trg_chance, sizeof(trg_chance), "%d", cfg.triggerbot_chance);
     snprintf(trg_mode, sizeof(trg_mode), "%d", cfg.aimbot_target_mode);
+    snprintf(trg_burst, sizeof(trg_burst), "%d", cfg.triggerbot_burst);
+    snprintf(trg_gap, sizeof(trg_gap), "%d", cfg.triggerbot_burst_gap_ms);
     snprintf(esp_dist, sizeof(esp_dist), "%.0f", cfg.esp_max_distance);
     bool ok = update_ini(cfg.path, "aimbot",
                          { { "aimbot_enabled", cfg.aimbot_enabled ? "1" : "0" },
@@ -534,7 +568,9 @@ bool config_save_vision(const ZMConfig &cfg)
                            { "aimbot_jitter", jitter },
                            { "triggerbot_enabled", cfg.triggerbot_enabled ? "1" : "0" },
                            { "triggerbot_delay_ms", trg_delay },
-                           { "triggerbot_chance", trg_chance } });
+                           { "triggerbot_chance", trg_chance },
+                           { "triggerbot_burst", trg_burst },
+                           { "triggerbot_burst_gap_ms", trg_gap } });
     ok = update_ini(cfg.path, "esp",
                     { { "esp_enabled", cfg.esp_enabled ? "1" : "0" },
                       { "esp_boxes", cfg.esp_boxes ? "1" : "0" },
@@ -558,10 +594,16 @@ bool config_save_player(const ZMConfig &cfg)
     char melee[32];
     char jump[32];
     char width[32];
+    char sprint[32];
+    char back[32];
+    char strafe[32];
     snprintf(speed, sizeof(speed), "%.2f", cfg.player_speed_mult);
     snprintf(melee, sizeof(melee), "%.2f", cfg.player_melee_mult);
     snprintf(jump, sizeof(jump), "%.2f", cfg.player_jump_mult);
     snprintf(width, sizeof(width), "%.2f", cfg.player_melee_width_mult);
+    snprintf(sprint, sizeof(sprint), "%.2f", cfg.player_sprint_speed_scale);
+    snprintf(back, sizeof(back), "%.2f", cfg.player_back_speed_scale);
+    snprintf(strafe, sizeof(strafe), "%.2f", cfg.player_strafe_speed_scale);
     return update_ini(cfg.path, "player",
                       { { "player_speed_mult", speed },
                         { "player_no_fall_damage", cfg.player_no_fall_damage ? "1" : "0" },
@@ -571,7 +613,10 @@ bool config_save_player(const ZMConfig &cfg)
                         { "player_no_sway", cfg.player_no_sway ? "1" : "0" },
                         { "player_super_jump", cfg.player_super_jump ? "1" : "0" },
                         { "player_jump_mult", jump },
-                        { "player_melee_width_mult", width } });
+                        { "player_melee_width_mult", width },
+                        { "player_sprint_speed_scale", sprint },
+                        { "player_back_speed_scale", back },
+                        { "player_strafe_speed_scale", strafe } });
 }
 
 bool config_save_camera(const ZMConfig &cfg)

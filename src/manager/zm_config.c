@@ -89,6 +89,8 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->triggerbot_enabled = FALSE;
     cfg->triggerbot_delay_ms = 60;
     cfg->triggerbot_chance = 100;
+    cfg->triggerbot_burst = 1;
+    cfg->triggerbot_burst_gap_ms = 90;
 
     cfg->esp_enabled = FALSE;
     cfg->esp_boxes = TRUE;
@@ -113,6 +115,9 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->player_super_jump = FALSE;
     cfg->player_jump_mult = 2.0;
     cfg->player_melee_width_mult = 1.0;
+    cfg->player_sprint_speed_scale = 1.5;
+    cfg->player_back_speed_scale = 0.7;
+    cfg->player_strafe_speed_scale = 0.8;
 
     cfg->camera_fov = 65.0;
     cfg->camera_third_person = FALSE;
@@ -277,6 +282,18 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         if (iv < 1) iv = 1;
         if (iv > 100) iv = 100;
         cfg->triggerbot_chance = iv;
+    } else if (strcmp(key, "triggerbot_burst") == 0) {
+        double v = parse_double_fallback(value, cfg->triggerbot_burst);
+        int iv = (int)(v + 0.5);
+        if (iv < 1) iv = 1;
+        if (iv > 10) iv = 10;
+        cfg->triggerbot_burst = iv;
+    } else if (strcmp(key, "triggerbot_burst_gap_ms") == 0) {
+        double v = parse_double_fallback(value, cfg->triggerbot_burst_gap_ms);
+        int iv = (int)(v + 0.5);
+        if (iv < 40) iv = 40;
+        if (iv > 500) iv = 500;
+        cfg->triggerbot_burst_gap_ms = iv;
     } else if (strcmp(key, "esp_enabled") == 0) {
         cfg->esp_enabled = zm_config_parse_bool(value, cfg->esp_enabled);
     } else if (strcmp(key, "esp_boxes") == 0) {
@@ -326,6 +343,15 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
     } else if (strcmp(key, "player_melee_width_mult") == 0) {
         double v = parse_double_fallback(value, cfg->player_melee_width_mult);
         cfg->player_melee_width_mult = CLAMP(v, 1.0, 5.0);
+    } else if (strcmp(key, "player_sprint_speed_scale") == 0) {
+        double v = parse_double_fallback(value, cfg->player_sprint_speed_scale);
+        cfg->player_sprint_speed_scale = CLAMP(v, 1.0, 3.0);
+    } else if (strcmp(key, "player_back_speed_scale") == 0) {
+        double v = parse_double_fallback(value, cfg->player_back_speed_scale);
+        cfg->player_back_speed_scale = CLAMP(v, 0.5, 1.5);
+    } else if (strcmp(key, "player_strafe_speed_scale") == 0) {
+        double v = parse_double_fallback(value, cfg->player_strafe_speed_scale);
+        cfg->player_strafe_speed_scale = CLAMP(v, 0.5, 1.5);
     } else if (strcmp(key, "camera_fov") == 0) {
         double v = parse_double_fallback(value, cfg->camera_fov);
         cfg->camera_fov = CLAMP(v, 55.0, 120.0);
@@ -449,7 +475,10 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "aimbot_jitter=%.2f\n", cfg->aimbot_jitter);
     g_string_append_printf(s, "triggerbot_enabled=%d\n", cfg->triggerbot_enabled ? 1 : 0);
     g_string_append_printf(s, "triggerbot_delay_ms=%d\n", cfg->triggerbot_delay_ms);
-    g_string_append_printf(s, "triggerbot_chance=%d\n\n", cfg->triggerbot_chance);
+    g_string_append_printf(s, "triggerbot_chance=%d\n", cfg->triggerbot_chance);
+    g_string_append_printf(s, "triggerbot_burst=%d\n", cfg->triggerbot_burst);
+    g_string_append_printf(s, "triggerbot_burst_gap_ms=%d\n\n",
+                           cfg->triggerbot_burst_gap_ms);
 
     g_string_append(s, "[esp]\n");
     g_string_append_printf(s, "esp_enabled=%d\n", cfg->esp_enabled ? 1 : 0);
@@ -475,7 +504,11 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "player_no_sway=%d\n", cfg->player_no_sway ? 1 : 0);
     g_string_append_printf(s, "player_super_jump=%d\n", cfg->player_super_jump ? 1 : 0);
     g_string_append_printf(s, "player_jump_mult=%.2f\n", cfg->player_jump_mult);
-    g_string_append_printf(s, "player_melee_width_mult=%.2f\n\n", cfg->player_melee_width_mult);
+    g_string_append_printf(s, "player_melee_width_mult=%.2f\n", cfg->player_melee_width_mult);
+    g_string_append_printf(s, "player_sprint_speed_scale=%.2f\n", cfg->player_sprint_speed_scale);
+    g_string_append_printf(s, "player_back_speed_scale=%.2f\n", cfg->player_back_speed_scale);
+    g_string_append_printf(s, "player_strafe_speed_scale=%.2f\n\n",
+                           cfg->player_strafe_speed_scale);
 
     g_string_append(s, "[camera]\n");
     g_string_append_printf(s, "camera_fov=%.1f\n", cfg->camera_fov);

@@ -4,6 +4,61 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.5.0] - 2026-12-28
+
+### Added — Triggerbot burst control, Group Zombies, movement speed scales
+
+- **Triggerbot burst control** (Aimbot tab + `[aimbot]`):
+  - **Triggerbot burst shots** slider 1–10 (default 1) and **Triggerbot burst
+    gap** slider 40–500 ms (default 90), persisted as `triggerbot_burst` /
+    `triggerbot_burst_gap_ms` in the overlay and manager config.
+  - The delay/chance roll applies once per burst; subsequent taps continue
+    while the crosshair stays on a zombie, separated by the burst gap. After
+    the last tap the original 90 ms pause separates bursts; burst = 1 keeps
+    the previous single-tap behavior exactly.
+  - Verified live with always-on aimbot + triggerbot (`+attack` console
+    submissions counted over a 5 s window): burst = 1 → **24 taps**;
+    burst = 3 with gap 400 ms → **12 taps** (2.0× slower as expected).
+- **Group Zombies Around Me** (Teleport tab row, implemented
+  `MemoryCheats::teleport_zombies_to_player` which was previously a stub):
+  moves every living ET_ACTOR onto a ring 72–96 units around the player,
+  writing the same origin (`+0x18`) and interpolated origin (`+0x11C`) that
+  Freeze Zombies pins, with z = player z − 2.5.
+  - Verified live via menu click-through: 6 zombies moved from 285–730 units
+    away to exactly 72 / 96 units from the player; log
+    `Group zombies: moved 6 zombie(s) around the player`, toast
+    `Grouped 6 zombie(s) around you`.
+- **Movement speed scale sliders** (Player tab + `[player]`):
+  - **Sprint speed scale** 1.0–3.0 (`player_sprintSpeedScale`, base 1.5),
+    **Strafe speed scale** 0.5–1.5 (`player_strafeSpeedScale`, base 0.8),
+    **Backpedal speed scale** 0.5–1.5 (`player_backSpeedScale`, base 0.7).
+  - Dvar values verified live: 2.25 / 1.10 / 1.20 applied (`DvarTunables`
+    log shows base `sprint=1.50 back=0.70 strafe=0.80`), defaults restored.
+    The isolated in-game speed effect was not conclusively measured: a
+    1.2 s Shift+W walk covered 194.7 units at sprint scale 2.25 and 241.3 at
+    1.5 (both near base walk speed; direction/obstacles/aimbot steering
+    varied between runs), so this is documented as value-verified only.
+
+### Changed
+
+- `DvarTunables` now resolves 16 dvars (adds the three movement scales) and
+  its resolved log line includes `sprint= back= strafe=`.
+- Overlay/manager config, menu sliders, tests, README, feature plan, cheat
+  reference and offset notes updated. Triggerbot `Burst control` [next] and
+  movement-scale rows moved to [done] in `docs/feature-plan.md`.
+- Version bumped to v0.5.0.
+
+### Verified
+
+- Clean build (`make clean && make all`, zero warnings), 14/14 C unit tests
+  (new keys + defaults + round-trip), `./scripts/run-tests.sh`, zero Python
+  under `src/scripts/tests`.
+- Live launch→gameplay 66 s / 63 s with tunables enabled; clean relaunch
+  68 s; normal config restored and a fresh Kino session left running for the
+  user.
+
+[0.5.0]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.5.0
+
 ## [0.4.0] - 2026-12-28
 
 ### Added — Camera tab, Super Jump, Melee Width

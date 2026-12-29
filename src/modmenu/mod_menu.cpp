@@ -781,6 +781,33 @@ void ModMenu::draw_player_tab()
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_player(cfg_);
     }
+    ImGui::TextUnformatted("Sprint speed scale");
+    float sprint_scale = (float)cfg_.player_sprint_speed_scale;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_sprint_speed_scale", &sprint_scale, 1.0f, 3.0f, "%.2fx")) {
+        cfg_.player_sprint_speed_scale = sprint_scale;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
+    ImGui::TextUnformatted("Strafe speed scale");
+    float strafe_scale = (float)cfg_.player_strafe_speed_scale;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_strafe_speed_scale", &strafe_scale, 0.5f, 1.5f, "%.2fx")) {
+        cfg_.player_strafe_speed_scale = strafe_scale;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
+    ImGui::TextUnformatted("Backpedal speed scale");
+    float back_scale = (float)cfg_.player_back_speed_scale;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_back_speed_scale", &back_scale, 0.5f, 1.5f, "%.2fx")) {
+        cfg_.player_back_speed_scale = back_scale;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
     ImGui::TextDisabled("Build profile v%s  |  Console: %s  |  Player offsets: %s",
                         ZM_VERSION, console ? "ready" : "disabled",
                         points ? "verified" : "not verified");
@@ -1054,6 +1081,9 @@ void ModMenu::draw_teleport_tab()
     if (lobby_row("Teleport To Nearest Zombie", true, !supported)) {
         action(cheats_.teleport_to_zombie());
     }
+    if (lobby_row("Group Zombies Around Me", true, !supported)) {
+        action(cheats_.group_zombies());
+    }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
@@ -1233,6 +1263,24 @@ void ModMenu::draw_aimbot_tab()
     ImGui::SetNextItemWidth(form_avail());
     if (ImGui::SliderInt("##trigger_chance", &trig_chance, 1, 100, "%d%%")) {
         cfg_.triggerbot_chance = trig_chance;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Triggerbot burst shots");
+    int trig_burst = cfg_.triggerbot_burst;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderInt("##trigger_burst", &trig_burst, 1, 10, "%d shots")) {
+        cfg_.triggerbot_burst = trig_burst;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_vision(cfg_);
+    }
+    ImGui::TextUnformatted("Triggerbot burst gap");
+    int trig_gap = cfg_.triggerbot_burst_gap_ms;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderInt("##trigger_gap", &trig_gap, 40, 500, "%d ms")) {
+        cfg_.triggerbot_burst_gap_ms = trig_gap;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_vision(cfg_);

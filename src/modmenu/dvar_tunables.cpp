@@ -59,8 +59,11 @@ bool value_ok(const char *name, int type, int32_t iv, float fv)
     }
     if (std::strcmp(name, "player_meleeRange") == 0 ||
         std::strcmp(name, "player_bayonetRange") == 0 ||
-        std::strcmp(name, "player_meleeWidth") == 0) {
-        return fv >= 0.5f && fv < 10000.0f;
+        std::strcmp(name, "player_meleeWidth") == 0 ||
+        std::strcmp(name, "player_sprintSpeedScale") == 0 ||
+        std::strcmp(name, "player_backSpeedScale") == 0 ||
+        std::strcmp(name, "player_strafeSpeedScale") == 0) {
+        return fv >= 0.05f && fv < 10000.0f;
     }
     if (std::strcmp(name, "bg_fallDamageMinHeight") == 0 ||
         std::strcmp(name, "bg_fallDamageMaxHeight") == 0) {
@@ -195,6 +198,9 @@ void DvarTunables::resolve_loop()
         { "bg_fallDamageMaxHeight", 1, kFallMax },
         { "bg_viewKickScale", 1, kViewKick },
         { "anim_disableWeaponSway", 0, kWeaponSway },
+        { "player_sprintSpeedScale", 1, kSprintSpeed },
+        { "player_backSpeedScale", 1, kBackSpeed },
+        { "player_strafeSpeedScale", 1, kStrafeSpeed },
         { "cg_fov", 1, kCgFov },
         { "cg_thirdPerson", 5, kThirdPerson },
         { "cg_thirdPersonRange", 1, kThirdPersonRange },
@@ -257,10 +263,12 @@ void DvarTunables::resolve_loop()
             }
             resolved_.store(true, std::memory_order_release);
             ZM_LOG_INFO("Tunables: dvars resolved (speed=%d melee=%.1f/%.1f bayonet=%.1f "
-                        "fall=%.0f/%.0f kick=%.2f fov=%.0f tp=%d/%.0f fog=%d)",
+                        "fall=%.0f/%.0f kick=%.2f sprint=%.2f back=%.2f strafe=%.2f "
+                        "fov=%.0f tp=%d/%.0f fog=%d)",
                         base_i[kSpeed], base_f[kMeleeRange], base_f[kMeleeWidth],
                         base_f[kBayonetRange], base_f[kFallMin], base_f[kFallMax],
-                        base_f[kViewKick], base_f[kCgFov], base_i[kThirdPerson],
+                        base_f[kViewKick], base_f[kSprintSpeed], base_f[kBackSpeed],
+                        base_f[kStrafeSpeed], base_f[kCgFov], base_i[kThirdPerson],
                         base_f[kThirdPersonRange], base_i[kRFog]);
             return;
         }
@@ -334,7 +342,10 @@ void DvarTunables::apply(const DvarTunableState &state)
     const bool any = state.no_fall_damage || state.infinite_sprint ||
                      melee > 1.001 || width > 1.001 || state.no_recoil ||
                      state.no_sway || state.no_fog || state.third_person ||
-                     std::fabs(fov - 65.0) > 0.01;
+                     std::fabs(fov - 65.0) > 0.01 ||
+                     std::fabs(state.sprint_speed_scale - 1.5) > 0.001 ||
+                     std::fabs(state.back_speed_scale - 0.7) > 0.001 ||
+                     std::fabs(state.strafe_speed_scale - 0.8) > 0.001;
     if (!resolved_.load(std::memory_order_acquire)) {
         if (any) {
             ensure_resolving(); /* worker thread; never blocks the render thread */
@@ -351,6 +362,13 @@ void DvarTunables::apply(const DvarTunableState &state)
     write_float_if_needed(kFallMax, state.no_fall_damage ? 100000.0f : base_f_[kFallMax]);
     write_float_if_needed(kViewKick, state.no_recoil ? 0.0f : base_f_[kViewKick]);
     write_int_if_needed(kWeaponSway, state.no_sway ? 1 : base_i_[kWeaponSway]);
+    /* Movement speed scales: absolute dvar values clamped to the slider ranges. */
+    write_float_if_needed(kSprintSpeed,
+                          (float)clampd(state.sprint_speed_scale, 1.0, 3.0));
+    write_float_if_needed(kBackSpeed,
+                          (float)clampd(state.back_speed_scale, 0.5, 1.5));
+    write_float_if_needed(kStrafeSpeed,
+                          (float)clampd(state.strafe_speed_scale, 0.5, 1.5));
     /* Camera: cg_fov is written whenever it differs from the live value and
      * returns to the 65-degree default when the slider is back at 65. Third
      * person range is restored whenever third person is switched off. */

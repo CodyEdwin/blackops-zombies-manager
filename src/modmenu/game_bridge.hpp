@@ -93,6 +93,7 @@ public:
     {
         return memory_.nearest_zombie_position(out);
     }
+    int teleport_zombies_to_player() { return memory_.teleport_zombies_to_player(); }
 
     /* Verified perk bits on the local client (same storage the engine's
      * setperk / hasperk script methods use). */

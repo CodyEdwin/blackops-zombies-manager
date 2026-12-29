@@ -41,6 +41,8 @@ typedef struct ZmConfig {
     gboolean triggerbot_enabled;
     int      triggerbot_delay_ms; /* 0 .. 300 */
     int      triggerbot_chance;   /* 1 .. 100 percent */
+    int      triggerbot_burst;    /* 1 .. 10 taps per burst */
+    int      triggerbot_burst_gap_ms; /* 40 .. 500 ms between burst taps */
 
     /* [esp] (edited in the in-game ESP tab; persisted by the manager). */
     gboolean esp_enabled;
@@ -67,6 +69,9 @@ typedef struct ZmConfig {
     gboolean player_super_jump;      /* jump launch velocity impulse */
     double   player_jump_mult;       /* 1.0 .. 4.0 jump strength */
     double   player_melee_width_mult;/* 1.0 .. 5.0 melee width scale */
+    double   player_sprint_speed_scale; /* 1.0 .. 3.0 (player_sprintSpeedScale) */
+    double   player_back_speed_scale;   /* 0.5 .. 1.5 (player_backSpeedScale) */
+    double   player_strafe_speed_scale; /* 0.5 .. 1.5 (player_strafeSpeedScale) */
 
     /* [camera] field of view + third-person camera (overlay dvars). */
     double   camera_fov;             /* 55 .. 120 degrees */

@@ -448,6 +448,7 @@ void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool 
         }
         trigger_firing_ = false;
         trigger_seen_since_ms_ = 0;
+        burst_remaining_ = 0;
         return;
     }
 
@@ -477,17 +478,51 @@ void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool 
     }
     if (!on_target) {
         release();
+        burst_remaining_ = 0;
         return;
     }
 
+    int burst_count = cfg.triggerbot_burst;
+    if (burst_count < 1) {
+        burst_count = 1;
+    }
+    if (burst_count > 10) {
+        burst_count = 10;
+    }
+    unsigned long gap_ms = (unsigned long)(cfg.triggerbot_burst_gap_ms < 40
+                                               ? 40
+                                               : (cfg.triggerbot_burst_gap_ms > 500
+                                                      ? 500
+                                                      : cfg.triggerbot_burst_gap_ms));
+
     if (trigger_firing_) {
         if ((long)(now - trigger_release_at_ms_) >= 0) {
+            /* Release the current tap. Inside a burst the next tap waits the
+             * configured gap; after the last tap the fixed 90 ms pause
+             * separates bursts (with burst=1 this is the original behavior). */
             release();
-            trigger_cooldown_until_ms_ = now + 90ul; /* short pause between taps */
+            if (burst_remaining_ > 0) {
+                trigger_cooldown_until_ms_ = now + gap_ms;
+            } else {
+                trigger_cooldown_until_ms_ = now + 90ul;
+            }
         }
         return;
     }
     if ((long)(now - trigger_cooldown_until_ms_) < 0) {
+        return;
+    }
+    if (burst_remaining_ > 0) {
+        /* Continue the burst: the delay and chance roll apply only to the
+         * first tap. A failed tap aborts the rest of the burst. */
+        ActionResult r = bridge_->execute_console("+attack");
+        if (r.ok) {
+            trigger_firing_ = true;
+            trigger_release_at_ms_ = now + 70ul;
+            burst_remaining_--;
+        } else {
+            burst_remaining_ = 0;
+        }
         return;
     }
     if (trigger_seen_since_ms_ == 0) {
@@ -510,6 +545,7 @@ void Cheats::tick_triggerbot(const WorldState &world, const ZMConfig &cfg, bool 
         trigger_firing_ = true;
         trigger_release_at_ms_ = now + 70ul;
         trigger_seen_since_ms_ = 0;
+        burst_remaining_ = burst_count - 1;
     }
 }
 
@@ -724,6 +760,23 @@ ActionResult Cheats::teleport_to_zombie()
     char msg[96];
     snprintf(msg, sizeof(msg), "Teleported to nearest zombie (%.0f, %.0f, %.0f)",
              target[0], target[1], target[2]);
+    return { true, msg };
+}
+
+ActionResult Cheats::group_zombies()
+{
+    if (bridge_ == nullptr) {
+        return { false, "Game bridge not initialised" };
+    }
+    if (!bridge_->memory().zombie_ready()) {
+        return unavailable("Group zombies");
+    }
+    const int moved = bridge_->teleport_zombies_to_player();
+    if (moved <= 0) {
+        return { true, "No living zombies to group" };
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Grouped %d zombie(s) around you", moved);
     return { true, msg };
 }
 

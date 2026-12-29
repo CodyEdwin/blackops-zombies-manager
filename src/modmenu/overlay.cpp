@@ -811,6 +811,9 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     tunables.no_recoil = g_app.cfg.player_no_recoil;
     tunables.no_sway = g_app.cfg.player_no_sway;
     tunables.no_fog = g_app.cfg.esp_nofog;
+    tunables.sprint_speed_scale = g_app.cfg.player_sprint_speed_scale;
+    tunables.back_speed_scale = g_app.cfg.player_back_speed_scale;
+    tunables.strafe_speed_scale = g_app.cfg.player_strafe_speed_scale;
     tunables.fov = g_app.cfg.camera_fov;
     tunables.third_person = g_app.cfg.camera_third_person;
     tunables.third_person_range = g_app.cfg.camera_third_person_range;

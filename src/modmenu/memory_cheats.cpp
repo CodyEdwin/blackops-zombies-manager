@@ -1042,5 +1042,72 @@ int MemoryCheats::apply_zombie_freeze()
 
 int MemoryCheats::teleport_zombies_to_player()
 {
-    return 0; /* optional; not exposed in the menu yet */
+    if (!zombie_ready() || !position_ready()) {
+        return 0;
+    }
+    float ppos[3] = { 0.0f, 0.0f, 0.0f };
+    if (!read_position(ppos)) {
+        return 0;
+    }
+    uint32_t count = 0;
+    if (!mem::read(entity_count_, count) || count == 0 || count > kMaxEntities) {
+        return 0;
+    }
+    if (!mem::is_readable(entity_list_, (size_t)count * kEntitySize)) {
+        return 0;
+    }
+
+    const uint8_t *base = reinterpret_cast<const uint8_t *>(entity_list_);
+    int alive = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *ent = base + (size_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t health = 0;
+        std::memcpy(&type, ent + kEntityType, sizeof(type));
+        std::memcpy(&health, ent + kEntityHealth, sizeof(health));
+        if (type == kEntityTypeActor && health > 0) {
+            alive++;
+        }
+    }
+    if (alive <= 0) {
+        return 0;
+    }
+
+    int moved = 0;
+    int slot = 0;
+    const float two_pi = 6.2831853f;
+    for (uint32_t i = 0; i < count && slot < alive; ++i) {
+        const uintptr_t ent = entity_list_ + (uintptr_t)i * kEntitySize;
+        int16_t type = 0;
+        int32_t health = 0;
+        if (!mem::read(ent + kEntityType, type) || !mem::read(ent + kEntityHealth, health)) {
+            continue;
+        }
+        if (type != kEntityTypeActor || health <= 0) {
+            continue;
+        }
+        /* Distribute the zombies on a ring around the player (72-96 units out)
+         * so they do not stack on the player or on each other. Zombie feet sit
+         * about 2.5 units below the player origin Z at floor level. Both the
+         * origin (+0x18) and the interpolated copy (+0x11C) are written, the
+         * same fields Freeze Zombies pins. */
+        const float angle = two_pi * (float)slot / (float)alive;
+        const float radius = 72.0f + (float)(slot % 2) * 24.0f;
+        float pos[3] = { ppos[0] + std::cos(angle) * radius,
+                         ppos[1] + std::sin(angle) * radius,
+                         ppos[2] - 2.5f };
+        if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2])) {
+            slot++;
+            continue;
+        }
+        if (mem::write_bytes(ent + kEntityPos1, pos, sizeof(pos)) &&
+            mem::write_bytes(ent + 0x11C, pos, sizeof(pos))) {
+            moved++;
+        }
+        slot++;
+    }
+    if (moved > 0) {
+        ZM_LOG_INFO("Group zombies: moved %d zombie(s) around the player", moved);
+    }
+    return moved;
 }

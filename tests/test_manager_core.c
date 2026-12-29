@@ -142,6 +142,11 @@ static void test_config_defaults_and_parse(void)
     g_assert_false(cfg->player_super_jump);
     g_assert_cmpfloat_with_epsilon(cfg->player_jump_mult, 2.0, 0.001);
     g_assert_cmpfloat_with_epsilon(cfg->player_melee_width_mult, 1.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_sprint_speed_scale, 1.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_back_speed_scale, 0.7, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_strafe_speed_scale, 0.8, 0.001);
+    g_assert_cmpint(cfg->triggerbot_burst, ==, 1);
+    g_assert_cmpint(cfg->triggerbot_burst_gap_ms, ==, 90);
     g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 65.0, 0.001);
     g_assert_false(cfg->camera_third_person);
     g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 120.0, 0.001);
@@ -174,6 +179,8 @@ static void test_config_defaults_and_parse(void)
         "triggerbot_enabled=1\n"
         "triggerbot_delay_ms=80\n"
         "triggerbot_chance=55\n"
+        "triggerbot_burst=4\n"
+        "triggerbot_burst_gap_ms=150\n"
         "[esp]\n"
         "esp_enabled=yes\n"
         "esp_boxes=0\n"
@@ -198,6 +205,9 @@ static void test_config_defaults_and_parse(void)
         "player_super_jump=1\n"
         "player_jump_mult=3.25\n"
         "player_melee_width_mult=2.50\n"
+        "player_sprint_speed_scale=2.25\n"
+        "player_back_speed_scale=1.10\n"
+        "player_strafe_speed_scale=1.20\n"
         "[camera]\n"
         "camera_fov=95.5\n"
         "camera_third_person=1\n"
@@ -246,6 +256,8 @@ static void test_config_defaults_and_parse(void)
     g_assert_true(cfg->triggerbot_enabled);
     g_assert_cmpint(cfg->triggerbot_delay_ms, ==, 80);
     g_assert_cmpint(cfg->triggerbot_chance, ==, 55);
+    g_assert_cmpint(cfg->triggerbot_burst, ==, 4);
+    g_assert_cmpint(cfg->triggerbot_burst_gap_ms, ==, 150);
     g_assert_false(cfg->esp_health_bars);
     g_assert_false(cfg->esp_names);
     g_assert_true(cfg->esp_radar);
@@ -262,6 +274,9 @@ static void test_config_defaults_and_parse(void)
     g_assert_true(cfg->player_super_jump);
     g_assert_cmpfloat_with_epsilon(cfg->player_jump_mult, 3.25, 0.001);
     g_assert_cmpfloat_with_epsilon(cfg->player_melee_width_mult, 2.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_sprint_speed_scale, 2.25, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_back_speed_scale, 1.1, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_strafe_speed_scale, 1.2, 0.001);
     g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 95.5, 0.001);
     g_assert_true(cfg->camera_third_person);
     g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 210.0, 0.001);
@@ -315,6 +330,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->player_super_jump = TRUE;
     cfg->player_jump_mult = 2.75;
     cfg->player_melee_width_mult = 1.5;
+    cfg->player_sprint_speed_scale = 2.25;
+    cfg->player_back_speed_scale = 1.1;
+    cfg->player_strafe_speed_scale = 1.2;
+    cfg->triggerbot_burst = 3;
+    cfg->triggerbot_burst_gap_ms = 160;
     cfg->camera_fov = 100.0;
     cfg->camera_third_person = TRUE;
     cfg->camera_third_person_range = 230.0;
@@ -359,6 +379,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "player_super_jump=1"));
     g_assert_nonnull(strstr(text, "player_jump_mult=2.75"));
     g_assert_nonnull(strstr(text, "player_melee_width_mult=1.50"));
+    g_assert_nonnull(strstr(text, "player_sprint_speed_scale=2.25"));
+    g_assert_nonnull(strstr(text, "player_back_speed_scale=1.10"));
+    g_assert_nonnull(strstr(text, "player_strafe_speed_scale=1.20"));
+    g_assert_nonnull(strstr(text, "triggerbot_burst=3"));
+    g_assert_nonnull(strstr(text, "triggerbot_burst_gap_ms=160"));
     g_assert_nonnull(strstr(text, "[camera]"));
     g_assert_nonnull(strstr(text, "camera_fov=100.0"));
     g_assert_nonnull(strstr(text, "camera_third_person=1"));
@@ -402,6 +427,11 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_true(parsed->player_super_jump);
     g_assert_cmpfloat_with_epsilon(parsed->player_jump_mult, 2.75, 0.001);
     g_assert_cmpfloat_with_epsilon(parsed->player_melee_width_mult, 1.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->player_sprint_speed_scale, 2.25, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->player_back_speed_scale, 1.1, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->player_strafe_speed_scale, 1.2, 0.001);
+    g_assert_cmpint(parsed->triggerbot_burst, ==, 3);
+    g_assert_cmpint(parsed->triggerbot_burst_gap_ms, ==, 160);
     g_assert_cmpfloat_with_epsilon(parsed->camera_fov, 100.0, 0.001);
     g_assert_true(parsed->camera_third_person);
     g_assert_cmpfloat_with_epsilon(parsed->camera_third_person_range, 230.0, 0.001);
