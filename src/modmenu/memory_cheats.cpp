@@ -286,6 +286,7 @@ bool MemoryCheats::resolve()
     position_ready_ = false;
     ammo_ready_ = false;
     money_ptr_var_ = 0;
+    player_state_base_ = 0;
     player_origin_addr_ = 0;
     entity_list_ = 0;
     entity_count_ = 0;
@@ -316,9 +317,12 @@ bool MemoryCheats::resolve()
     const uintptr_t pstate = mem::pattern_scan(kPlayerStatePattern);
     uintptr_t pstate_base = 0;
     if (pstate != 0 && read_imm32(pstate, 2, pstate_base)) {
+        player_state_base_ = pstate_base;
         player_origin_addr_ = pstate_base + kPlayerOriginOffset;
         position_ready_ = true;
-        ZM_LOG_INFO("MemoryCheats: player origin at 0x%08lx", (unsigned long)player_origin_addr_);
+        ZM_LOG_INFO("MemoryCheats: playerState base at 0x%08lx, origin at 0x%08lx",
+                    (unsigned long)player_state_base_,
+                    (unsigned long)player_origin_addr_);
     }
 
     /* Entity list for zombie/perk controls. */

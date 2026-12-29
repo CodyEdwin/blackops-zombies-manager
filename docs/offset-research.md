@@ -150,10 +150,10 @@ reports `Unavailable` instead of writing to a guess.
 | Health multiplier tuner | Per-frame over alive ET_ACTOR entities (`+0x184` health, `+0x188` max health). | Tracks up to 128 alive zombies by entity index with their unscaled `base_max`. Each frame writes `round(base_max * mult)` to max health and scales current health proportionally (`hp * target / max`, clamped 1..target). New zombies and late same-round spawns are picked up automatically; when Weaken Zombies sets 1/1 the slot is marked manual and is not rescaled while it holds. Verified live at 2.93x: round-1 zombies 150 → 440/440 (including mid-round spawns); Next Round at this multiplier compared scaled health (440 → 733 = 250 × 2.93) and left the next-round zombies alive. |
 
 | Player speed dvar `g_speed` | Resolved by `DvarTunables` (v0.3.0) via the `dvar_t` name-pointer scan (type 5 int, base 190; earlier pointer-variable pattern `8B 0D 10 18 C0 01 F3 0F 2A 49 18` → `0x01C01810` also verified) | `g_speed` int value at `dvar + 0x18`. The tunables module writes `round(190 × mult)` while the slider is above 1.0 and restores the base at 1.0. Verified live at 2.5x: value 475 and player movement 262.7 units in 1.2 s. |
-| Fullbright / fog dvars | console commands via `Cbuf_AddText` | `r_fullbright 1/0`, `r_fog_disable 1/0`, `r_fog 0/1`. Verified live: scene fully lit with fog disabled when enabled from the ESP tab. |
+| Fullbright / fog | console `r_fullbright 1/0` via `Cbuf_AddText`; `r_fog` dvar (0 = off, base 1) via `DvarTunables` | `r_fog_disable` is not a registered dvar and was removed in v0.2.1. Verified live: scene fully lit with Fullbright; `r_fog` reads 0 when Disable Fog is on. |
 | Triggerbot fire commands | console commands via `Cbuf_AddText` | `+attack` / `-attack` toggle the engine attack button. Verified live: repeated taps fired the M1911 without any mouse button held (zombie 125 → 2 HP, ammo decreasing). |
-| Dvar tunables (v0.2.1) | `dvar_t` layout: `+0x00` name ptr, `+0x04` default string ptr, `+0x08` hash, `+0x0C` flags, `+0x10` type (0 int/bool, 1 float, 5 enum/int), `+0x18` value. Resolver finds each name string in the module via pattern scan, scans writable memory for a pointer to that string, and validates the struct (default ptr in module, nonzero hash, matching type, padded zero, value range) before accepting it. | Resolved `player_sprintUnlimited` (0, type 0), `player_meleeRange` (64.0), `player_bayonetRange` (85.0), `bg_fallDamageMinHeight` (128.0), `bg_fallDamageMaxHeight` (350.0), `bg_viewKickScale` (0.20), `anim_disableWeaponSway` (0), `r_fog` (1). Values verified live after enabling: 1, 192, 255, 100000, 100000, 0.0, 1, 0. Each frame compares the live value with the target and rewrites if different (engine resets during map load are re-applied); turning a toggle off restores the captured base. |
-| Super jump research | `jump_height` dvar (float 39.0, registered into static pointer `0x00BCAE58`) and `bg_gravity` (float 800.0). | Writing `jump_height` to 117 or 500, or `bg_gravity` to 280, left the measured jump rise at ~39–40 units (sampled player origin Z). Player jump reads cached/other state; requires a movement/jump hook — no super-jump slider shipped. |
+| Dvar tunables (v0.2.1, extended v0.4.0) | `dvar_t` layout: `+0x00` name ptr, `+0x04` default string ptr, `+0x08` hash, `+0x0C` flags, `+0x10` type (0 int/bool, 1 float, 5 enum/int), `+0x14` flag byte (observed 0 or 1; e.g. `cg_fov` becomes 1 after the engine touches it — upper bytes must be zero), `+0x18` value. Resolver finds each name string in the module via pattern scan, scans writable memory for a pointer to that string, and validates the struct (default ptr in module, nonzero hash, matching type, flag-byte upper bytes zero, value range) before accepting it. Resolution runs on a worker thread started from `apply()` (the render thread never scans memory). | Resolved (v0.4.0 full set): `g_speed` (type 5, 190), `player_sprintUnlimited` (0), `player_meleeRange` (64.0), `player_bayonetRange` (85.0), `player_meleeWidth` (10.0), `bg_fallDamageMinHeight` (128.0), `bg_fallDamageMaxHeight` (350.0), `bg_viewKickScale` (0.20), `anim_disableWeaponSway` (0), `cg_fov` (65.0), `cg_thirdPerson` (type 5, 0), `cg_thirdPersonRange` (120.0), `r_fog` (1). Values verified live after enabling: 100 (FOV), 1 (third person), 220 (range), 25 (melee width 2.5x), plus the earlier 192/255/100000/0.0/1/0 set. Each frame compares the live value with the target and rewrites if different (engine resets during map load are re-applied); turning a toggle off restores the captured base. **Startup stall fixed in v0.4.0:** the original resolver scanned all writable memory synchronously inside the Present hook (≈1 s per attempt, every 3 s; one attempt during map load blocked ~1m38s), which made game/map startup hang for minutes when a tunable was enabled because one dvar (`g_speed`) only registers after the frontend finishes. Moving the scan to a worker thread restored launch→gameplay to ~65 s with tunables enabled (vs 3+ min timed out). |
+| Super jump research (v0.2.1 → v0.4.0) | `jump_height` dvar (float 39.0, static pointer `0x00BCAE58`) and `bg_gravity` (float 800.0) | Writing `jump_height` 117/500 or `bg_gravity` 280 left the measured jump rise at ~39–40 units, so those dvars do not drive the player jump. Local playerState (`0x01C08B40`) layout verified live: `+0x24` origin[3] (same vector teleport writes), `+0x30` velocity[3]; a natural jump launches at vz 173–285 and rises ~65–76 units. **Velocity writes are overwritten by the engine within a frame** (writing vz 639 at takeoff; 70 ms later vz was back to the natural 246 and the arc was unchanged). **Origin-Z writes stick mid-jump:** adding +150 at takeoff raised the apex from ~76 to 189 units (measured start z 80.1 → 269.0). v0.4.0 ships `JumpBoost` using a one-shot origin-Z impulse of `(mult − 1) × 75` after a 3-frame steady-ground streak (prevents spurious boosts on spawn/map load; old velocity attempt fired 3 false times during a restart). Verified log: `Super jump: launch vz=213, origin z 90.5 -> 240.5 (+150, 3.00x)`. |
 | Aimbot lead / jitter | Overlay-side (no engine change) | `world.cpp` tracks per-zombie feet velocity from consecutive frames; `aimbot.cpp` advances the target point by `velocity × lead_ms`. Jitter adds a random ±amp offset every 90–170 ms. |
 
 Other verified addresses used by the overlay: `Cbuf_AddText` `0x0049B930`,
@@ -189,7 +189,7 @@ spawns by comparing zombie base max health (which strictly increases each
 round, capped at 1,000,000). The next round's first zombie has max health
 above the captured baseline; at that point clearing stops.
 
-## Current status in v0.3.0
+## Current status in v0.4.0
 
 - IAT/vtable hooks, ImGui overlay, hotkeys, auto-map and console bridge:
   implemented and verified in-game on the Collection Edition build.
@@ -220,7 +220,16 @@ above the captured baseline; at that point clearing stops.
 - **Power-Up Actions (v0.3.0):** Nuke (Kill All + 400 pts), Max Ammo
   (`give ammo`) and Insta-Kill (30 s x100 damage through the G_Damage hook)
   rows in the Zombies tab; built from verified primitives.
+- **Camera (v0.4.0):** `cg_fov` (slider 55–120), `cg_thirdPerson` toggle and
+  `cg_thirdPersonRange` (60–300) live in the Camera tab and `DvarTunables`;
+  FOV 100 and third person 220 were verified visually and by dvar read-back.
+- **Super Jump (v0.4.0):** `JumpBoost` module — toggle + 1–4x jump-strength
+  slider in the Player tab; one-shot origin-Z impulse at takeoff; verified
+  live (3x → 189-unit rise).
+- **Startup fix (v0.4.0):** dvar resolution moved to a worker thread; startup
+  with tunables enabled is back to ~65 s launch→gameplay (the previous
+  synchronous scans stalled the game/map load for minutes).
 - **Still not implemented (see `docs/feature-plan.md`):** arbitrary round
   number writes, power-up entity spawning, stop-spawning, chams, skeleton ESP,
-  world/item ESP, raycast visibility, silent aim, super jump, rapid fire /
-  spread hooks, script HUD perk icons, solo Quick Revive lives.
+  world/item ESP, raycast visibility, silent aim, rapid fire / spread hooks,
+  script HUD perk icons, solo Quick Revive lives.

@@ -16,6 +16,7 @@
 
 #include "config.hpp"
 #include "dvar_tunables.hpp"
+#include "jump_boost.hpp"
 #include "memory_cheats.hpp"
 #include "signatures.hpp"
 
@@ -77,17 +78,17 @@ public:
     int apply_zombie_freeze() { return memory_.apply_zombie_freeze(); }
 
     /* Engine dvar tunables (runtime-resolved in DvarTunables): g_speed,
-     * fall damage, sprint, melee range, recoil, weapon sway and r_fog. */
+     * fall damage, sprint, melee range/width, recoil, weapon sway, camera
+     * FOV / third person and r_fog. */
     DvarTunables &tunables() { return tunables_; }
     const DvarTunables &tunables() const { return tunables_; }
     void set_speed_multiplier(double mult) { tunables_.set_speed_multiplier(mult); }
-    void apply_dvar_tunables(bool no_fall_damage, bool infinite_sprint,
-                             double melee_mult, bool no_recoil, bool no_sway,
-                             bool no_fog)
-    {
-        tunables_.apply(no_fall_damage, infinite_sprint, melee_mult, no_recoil,
-                        no_sway, no_fog);
-    }
+    void apply_dvar_tunables(const DvarTunableState &state) { tunables_.apply(state); }
+
+    /* Super jump: scales the local playerState vertical launch velocity once
+     * per natural jump (see jump_boost.hpp). */
+    JumpBoost &jump_boost() { return jump_boost_; }
+    const JumpBoost &jump_boost() const { return jump_boost_; }
     bool nearest_zombie_position(float out[3]) const
     {
         return memory_.nearest_zombie_position(out);
@@ -109,6 +110,7 @@ private:
     signatures::Profile profile_;
     MemoryCheats memory_;
     DvarTunables tunables_;
+    JumpBoost jump_boost_;
     CbufAddTextFn cbuf_addtext_ = nullptr;
     bool sv_cheats_enabled_ = false;
 

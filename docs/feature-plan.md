@@ -55,14 +55,18 @@ applicable/not feasible in solo offline.
 | Noclip / fly | **[done]** | Console `noclip`. |
 | Teleport | **[done]** | 3 save slots + manual X/Y/Z; memory origin vector. |
 | Speed hack | **[done]** | `g_speed` dvar multiplier 1.0–3.0x (Player tab). Pattern-resolved pointer variable (`8B 0D 10 18 C0 01 …`); base captured from the live dvar (190). Verified live: 2.5x → dvar 475 and faster movement. |
-| Jump height / gravity | **[research]** | `jump_height` (39.0) and `bg_gravity` (800.0) were located and written live (117, 500 and 280), but the measured jump rise stayed ~39–40 units; the player jump uses cached/other state. Needs a movement/jump function hook. |
+| Jump height / gravity dvars | **[research]** | `jump_height` (39.0) and `bg_gravity` (800.0) were located and written live (117, 500 and 280), but the measured jump rise stayed ~39–40 units; the player jump uses cached/other state. Superseded by the origin-Z Super Jump below. |
+| Super jump | **[done]** | Player tab **Super Jump** toggle + **Jump strength multiplier** 1.0–4.0x. `JumpBoost` module detects a natural takeoff from the local playerState (`origin +0x24`, `velocity +0x30`) after a steady ground streak and adds a one-shot origin-Z impulse of `(mult − 1) × 75` units. Verified live at 3x: rise 189 units (start z 80.1 → 269.0), log `Super jump: launch vz=213, origin z 90.5 -> 240.5 (+150, 3.00x)`. Scaling velocity directly had no effect (engine overwrites it within a frame). |
+| Field of view | **[done]** | Camera tab **Field of view (cg_fov)** slider 55–120°, default 65. Verified live: `cg_fov` = 100 gave a visibly wider view; restored to 65. |
+| Third-person camera | **[done]** | Camera tab **Third Person Camera** toggle (`cg_thirdPerson`) + **Third-person range** slider 60–300 (`cg_thirdPersonRange`, default 120). Verified live: view switched to the character from behind; range 90/220 visibly changed distance; both restored when off. |
+| Melee width | **[done]** | Player tab **Melee width multiplier** slider 1–5x scales `player_meleeWidth` (base 10); 2.5x verified live as 25. |
 | No fall damage | **[done]** | Toggle in Player tab sets `bg_fallDamageMinHeight` / `bg_fallDamageMaxHeight` to 100000 and restores 128 / 350; dvar writes verified live. |
 | Infinite sprint | **[done]** | Toggle in Player tab sets `player_sprintUnlimited` 1 / 0; dvar value verified live. |
 | Anti-flash / anti-stun | **[n/a]** | Zombies do not use flash/stun effects in solo. |
 | Teleport to enemy / waypoint | **[done]** | **Teleport To Nearest Zombie** row in the Teleport tab: finds the closest live ET_ACTOR in the entity snapshot and writes the player origin 32 units toward the player from its feet (uses the verified position write). |
 | No recoil | **[done]** | Toggle in Player tab sets `bg_viewKickScale` to 0.0 and restores 0.20; dvar value verified live. |
 | No weapon sway | **[done]** | Toggle in Player tab sets `anim_disableWeaponSway` to 1 and restores 0; dvar value verified live. |
-| Low gravity / world physics | **[next]** | `bg_gravity` can be added as its own slider; its effect on bullets/ragdolls/fall speed was not measured yet. |
+| Low gravity / world physics | **[research]** | `bg_gravity` can be added as its own slider; its effect on bullets/ragdolls/fall speed was not measured yet (it does not affect the player jump — see Super jump above). |
 
 ## 4. Weapons
 
@@ -102,10 +106,13 @@ applicable/not feasible in solo offline.
 ## Implementation order for [next]/[research] items
 
 1. Live-test the candidate movement/melee/sprint dvars (`bg_gravity`,
-   `bg_fallDamage*`, `player_sprintUnlimited`, `player_meleeRange`, etc.) via
-   the existing Cbuf bridge and add toggles/sliders to the Player tab.
+   `player_sprintTime`, `player_sprintSpeedScale`, `player_backSpeedScale`,
+   `player_strafeSpeedScale`, etc.) via the existing Cbuf bridge and add
+   toggles/sliders (movement dvars done: sprint unlimited, fall damage, melee
+   range/width, recoil, sway, FOV, third person; super jump done via the
+   origin-Z impulse).
 2. Extend entity ESP to non-actor entities (pickups/power-ups, objectives)
    once classname/model identification is mapped.
 3. Investigate an engine trace/visibility call for aimbot and triggerbot.
 4. Research D3D9 draw-call hooking for chams; skeleton via actor tag data.
-5. Weapon fire-cycle/recoil hooks (rapid fire, no recoil/spread/sway).
+5. Weapon fire-cycle/recoil hooks (rapid fire, no spread).

@@ -139,6 +139,12 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_TOGGLE_MENU), ==, "+");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_GOD_MODE), ==, "F1");
     g_assert_cmpstr(zm_config_get_hotkey(cfg, ZM_ACTION_QUICK_RESTART), ==, "F12");
+    g_assert_false(cfg->player_super_jump);
+    g_assert_cmpfloat_with_epsilon(cfg->player_jump_mult, 2.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_melee_width_mult, 1.0, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 65.0, 0.001);
+    g_assert_false(cfg->camera_third_person);
+    g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 120.0, 0.001);
 
     const char *ini =
         "; comment\n"
@@ -189,6 +195,13 @@ static void test_config_defaults_and_parse(void)
         "player_melee_mult=3.50\n"
         "player_no_recoil=1\n"
         "player_no_sway=1\n"
+        "player_super_jump=1\n"
+        "player_jump_mult=3.25\n"
+        "player_melee_width_mult=2.50\n"
+        "[camera]\n"
+        "camera_fov=95.5\n"
+        "camera_third_person=1\n"
+        "camera_third_person_range=210\n"
         "[weapons]\n"
         "unlimited_ammo=1\n"
         "magazine_size=123\n"
@@ -246,6 +259,12 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpfloat_with_epsilon(cfg->player_melee_mult, 3.5, 0.001);
     g_assert_true(cfg->player_no_recoil);
     g_assert_true(cfg->player_no_sway);
+    g_assert_true(cfg->player_super_jump);
+    g_assert_cmpfloat_with_epsilon(cfg->player_jump_mult, 3.25, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->player_melee_width_mult, 2.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 95.5, 0.001);
+    g_assert_true(cfg->camera_third_person);
+    g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 210.0, 0.001);
     g_assert_true(cfg->unlimited_ammo);
     g_assert_cmpint(cfg->magazine_size, ==, 123);
     g_assert_cmpfloat_with_epsilon(cfg->zombie_health_multiplier, 3.5, 0.001);
@@ -293,6 +312,12 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->player_melee_mult = 2.0;
     cfg->player_no_recoil = TRUE;
     cfg->player_no_sway = TRUE;
+    cfg->player_super_jump = TRUE;
+    cfg->player_jump_mult = 2.75;
+    cfg->player_melee_width_mult = 1.5;
+    cfg->camera_fov = 100.0;
+    cfg->camera_third_person = TRUE;
+    cfg->camera_third_person_range = 230.0;
     zm_config_set_hotkey(cfg, ZM_ACTION_GOD_MODE, "Shift+F1");
 
     char *text = zm_config_to_string(cfg);
@@ -331,6 +356,13 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "player_melee_mult=2.00"));
     g_assert_nonnull(strstr(text, "player_no_recoil=1"));
     g_assert_nonnull(strstr(text, "player_no_sway=1"));
+    g_assert_nonnull(strstr(text, "player_super_jump=1"));
+    g_assert_nonnull(strstr(text, "player_jump_mult=2.75"));
+    g_assert_nonnull(strstr(text, "player_melee_width_mult=1.50"));
+    g_assert_nonnull(strstr(text, "[camera]"));
+    g_assert_nonnull(strstr(text, "camera_fov=100.0"));
+    g_assert_nonnull(strstr(text, "camera_third_person=1"));
+    g_assert_nonnull(strstr(text, "camera_third_person_range=230"));
 
     ZmConfig *parsed = zm_config_new();
     GError *error = NULL;
@@ -367,6 +399,12 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_cmpfloat_with_epsilon(parsed->player_melee_mult, 2.0, 0.001);
     g_assert_true(parsed->player_no_recoil);
     g_assert_true(parsed->player_no_sway);
+    g_assert_true(parsed->player_super_jump);
+    g_assert_cmpfloat_with_epsilon(parsed->player_jump_mult, 2.75, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->player_melee_width_mult, 1.5, 0.001);
+    g_assert_cmpfloat_with_epsilon(parsed->camera_fov, 100.0, 0.001);
+    g_assert_true(parsed->camera_third_person);
+    g_assert_cmpfloat_with_epsilon(parsed->camera_third_person_range, 230.0, 0.001);
     g_assert_cmpstr(zm_config_get_hotkey(parsed, ZM_ACTION_GOD_MODE), ==, "Shift+F1");
 
     /* Empty key resets to shared default; reset restores all defaults. */

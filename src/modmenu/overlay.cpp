@@ -761,9 +761,10 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     auto_start_tick();
 
     /* Fullbright is applied through the console bridge whenever the config
-     * value changes. No-fog, gravity, fall damage, sprint, melee range,
-     * recoil and weapon sway are written directly to their resolved dvars in
-     * the per-frame tunables block below. */
+     * value changes. No-fog, camera FOV / third person, fall damage, sprint,
+     * melee range/width, recoil and weapon sway are written directly to their
+     * resolved dvars in the per-frame tunables block below; the super jump
+     * impulse is applied to the playerState velocity in the same block. */
     {
         static int last_fullbright = -1;
         if (g_app.bridge.console_available()) {
@@ -802,12 +803,20 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * zombies are already scaled when their base health is compared. */
     g_app.bridge.set_ammo_override(g_app.cfg.unlimited_ammo, g_app.cfg.magazine_size);
     g_app.bridge.set_speed_multiplier(g_app.cfg.player_speed_mult);
-    g_app.bridge.apply_dvar_tunables(g_app.cfg.player_no_fall_damage,
-                                     g_app.cfg.player_infinite_sprint,
-                                     g_app.cfg.player_melee_mult,
-                                     g_app.cfg.player_no_recoil,
-                                     g_app.cfg.player_no_sway,
-                                     g_app.cfg.esp_nofog);
+    DvarTunableState tunables;
+    tunables.no_fall_damage = g_app.cfg.player_no_fall_damage;
+    tunables.infinite_sprint = g_app.cfg.player_infinite_sprint;
+    tunables.melee_mult = g_app.cfg.player_melee_mult;
+    tunables.melee_width_mult = g_app.cfg.player_melee_width_mult;
+    tunables.no_recoil = g_app.cfg.player_no_recoil;
+    tunables.no_sway = g_app.cfg.player_no_sway;
+    tunables.no_fog = g_app.cfg.esp_nofog;
+    tunables.fov = g_app.cfg.camera_fov;
+    tunables.third_person = g_app.cfg.camera_third_person;
+    tunables.third_person_range = g_app.cfg.camera_third_person_range;
+    g_app.bridge.apply_dvar_tunables(tunables);
+    g_app.bridge.jump_boost().apply(g_app.cfg.player_super_jump ? g_app.cfg.player_jump_mult
+                                                                : 1.0);
     double damage_mult = g_app.cfg.zombie_damage_multiplier;
     if (g_app.cheats && g_app.cheats->instakill_active() && damage_mult < 100.0) {
         damage_mult = 100.0; /* Insta-Kill power-up window */

@@ -110,6 +110,13 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->player_melee_mult = 1.0;
     cfg->player_no_recoil = FALSE;
     cfg->player_no_sway = FALSE;
+    cfg->player_super_jump = FALSE;
+    cfg->player_jump_mult = 2.0;
+    cfg->player_melee_width_mult = 1.0;
+
+    cfg->camera_fov = 65.0;
+    cfg->camera_third_person = FALSE;
+    cfg->camera_third_person_range = 120.0;
 
     cfg->unlimited_ammo = FALSE;
     cfg->magazine_size = 420;
@@ -311,6 +318,22 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         cfg->player_no_recoil = zm_config_parse_bool(value, cfg->player_no_recoil);
     } else if (strcmp(key, "player_no_sway") == 0) {
         cfg->player_no_sway = zm_config_parse_bool(value, cfg->player_no_sway);
+    } else if (strcmp(key, "player_super_jump") == 0) {
+        cfg->player_super_jump = zm_config_parse_bool(value, cfg->player_super_jump);
+    } else if (strcmp(key, "player_jump_mult") == 0) {
+        double v = parse_double_fallback(value, cfg->player_jump_mult);
+        cfg->player_jump_mult = CLAMP(v, 1.0, 4.0);
+    } else if (strcmp(key, "player_melee_width_mult") == 0) {
+        double v = parse_double_fallback(value, cfg->player_melee_width_mult);
+        cfg->player_melee_width_mult = CLAMP(v, 1.0, 5.0);
+    } else if (strcmp(key, "camera_fov") == 0) {
+        double v = parse_double_fallback(value, cfg->camera_fov);
+        cfg->camera_fov = CLAMP(v, 55.0, 120.0);
+    } else if (strcmp(key, "camera_third_person") == 0) {
+        cfg->camera_third_person = zm_config_parse_bool(value, cfg->camera_third_person);
+    } else if (strcmp(key, "camera_third_person_range") == 0) {
+        double v = parse_double_fallback(value, cfg->camera_third_person_range);
+        cfg->camera_third_person_range = CLAMP(v, 60.0, 300.0);
     } else if (strcmp(key, "unlimited_ammo") == 0) {
         cfg->unlimited_ammo = zm_config_parse_bool(value, cfg->unlimited_ammo);
     } else if (strcmp(key, "magazine_size") == 0) {
@@ -374,7 +397,8 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
                    g_ascii_strcasecmp(section, "esp") == 0 ||
                    g_ascii_strcasecmp(section, "weapons") == 0 ||
                    g_ascii_strcasecmp(section, "zombies") == 0 ||
-                   g_ascii_strcasecmp(section, "player") == 0) {
+                   g_ascii_strcasecmp(section, "player") == 0 ||
+                   g_ascii_strcasecmp(section, "camera") == 0) {
             /* Aimbot/ESP/weapons/zombies keys are prefixed and share the
              * generic key/value handler with the other overlay settings. */
             apply_general(cfg, key, value);
@@ -448,7 +472,16 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "player_infinite_sprint=%d\n", cfg->player_infinite_sprint ? 1 : 0);
     g_string_append_printf(s, "player_melee_mult=%.2f\n", cfg->player_melee_mult);
     g_string_append_printf(s, "player_no_recoil=%d\n", cfg->player_no_recoil ? 1 : 0);
-    g_string_append_printf(s, "player_no_sway=%d\n\n", cfg->player_no_sway ? 1 : 0);
+    g_string_append_printf(s, "player_no_sway=%d\n", cfg->player_no_sway ? 1 : 0);
+    g_string_append_printf(s, "player_super_jump=%d\n", cfg->player_super_jump ? 1 : 0);
+    g_string_append_printf(s, "player_jump_mult=%.2f\n", cfg->player_jump_mult);
+    g_string_append_printf(s, "player_melee_width_mult=%.2f\n\n", cfg->player_melee_width_mult);
+
+    g_string_append(s, "[camera]\n");
+    g_string_append_printf(s, "camera_fov=%.1f\n", cfg->camera_fov);
+    g_string_append_printf(s, "camera_third_person=%d\n", cfg->camera_third_person ? 1 : 0);
+    g_string_append_printf(s, "camera_third_person_range=%.0f\n\n",
+                           cfg->camera_third_person_range);
 
     g_string_append(s, "[weapons]\n");
     g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);

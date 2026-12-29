@@ -79,11 +79,12 @@ native Linux binary and the Windows-specific code stays in one small C module.
 | `memory.[ch]pp` | Module base lookup, safe read/write, page protection changes, byte-pattern scanner, PE section helpers. |
 | `game_bridge.[ch]pp` | Console submission via pattern-resolved `Cbuf_AddText`; verified-profile memory reads/writes; feature availability. |
 | `memory_cheats.[ch]pp` | Pattern-resolved Collection Edition memory actions: points (`+0xA0`), player origin, unlimited-ammo clamp hook/trampoline, zombie kill (`G_Damage`)/weaken/freeze through the live entity array, zombie health tuner and `G_Damage` hook for the damage multiplier, perk bits / Juggernog health / Deadshot flag on the local client, and nearest-zombie lookup for teleport. |
-| `dvar_tunables.[ch]pp` | Runtime dvar resolver (`dvar_t` name-pointer scan + validation) and per-frame tunables: `g_speed`, infinite sprint, fall damage, melee range, recoil, weapon sway and `r_fog`. Captures base values and restores them when toggles turn off. |
+| `dvar_tunables.[ch]pp` | Runtime dvar resolver (`dvar_t` name-pointer scan + validation on a background worker thread) and per-frame tunables: `g_speed`, infinite sprint, fall damage, melee range/width, recoil, weapon sway, camera FOV, third person / range and `r_fog`. Captures base values and restores them when toggles turn off. |
+| `jump_boost.[ch]pp` | Super jump: detects a natural jump takeoff from the local playerState (`origin` at `+0x24`, `velocity` at `+0x30`) after a steady ground streak and applies a one-shot origin-Z impulse scaled by the jump-strength multiplier. |
 | `cheats.[ch]pp` | Modular registry of actions grouped by category; each entry has id, label, description, default hotkey, type and handler. |
 | `overlay.[ch]pp` | ImGui context/theme, first-frame initialisation, auto-map console sequencing, Win32 message handling, cursor management and font loading (embedded RCDATA fonts for the classic lobby). |
 | `overlay_fonts.hpp` | Accessors for the loaded title/UI/small fonts shared between `overlay.cpp` and the menu. |
-| `mod_menu.[ch]pp` | Reference-matched lobby layout (header bar, centered rows, submenus) and compact form controls for every category (including Aimbot and ESP), hotkey search/filter, notifications/toasts. |
+| `mod_menu.[ch]pp` | Reference-matched lobby layout (header bar, centered rows, submenus) and compact form controls for every category (including Camera, Aimbot and ESP), hotkey search/filter, notifications/toasts. |
 | `world.[ch]pp` | Pattern-resolved cgame/entity/refdef addresses, per-frame camera + zombie snapshot, world-to-screen projection. |
 | `aimbot.[ch]pp` | Target scoring inside the FOV cone, smooth aim math, ADS/always gating and the in-process camera angle override trampoline. |
 | `esp.[ch]pp` | Background draw-list boxes, health/distance labels, snaplines and the aimbot FOV ring. |
@@ -190,13 +191,18 @@ The UI never touches the engine directly: actions call `GameBridge`, which
 either submits a console command via `Cbuf_AddText` or uses `MemoryCheats` /
 `signatures::Profile` paths with `memory::read/write`. `MemoryCheats` resolves
 the verified Collection Edition addresses by byte-pattern scan at startup and
-installs the ammo clamp hook and the G_Damage hook; `DvarTunables` resolves
-the engine dvars lazily at runtime. Per-frame work (ammo override sync,
-DvarTunables sync for g_speed / sprint / fall damage / melee range / recoil /
-sway / fog, zombie health scaling, damage multiplier sync including the
-Insta-Kill window, pinning frozen zombies, the round-finish state machine,
-triggerbot taps, fullbright console toggle, ESP/radar/crosshair drawing and
-active-perk badge drawing) runs from the swap-chain Present hook. Every action returns `{ok, message}` which
+installs the ammo clamp hook and the G_Damage hook. `DvarTunables` resolves
+the engine dvars on a dedicated worker thread (name scan + one pass over
+writable memory per retry; some dvars only register once the map is loaded,
+so retries continue in the background while rendering and map loading stay
+non-blocking). `JumpBoost` converts its own takeoff detection into an
+origin-Z impulse. Per-frame work (ammo override sync, DvarTunables sync for
+g_speed / sprint / fall damage / melee range / width / recoil / sway / FOV /
+third person / fog, JumpBoost, zombie health scaling, damage multiplier sync
+including the Insta-Kill window, pinning frozen zombies, the round-finish
+state machine, triggerbot taps, fullbright console toggle, ESP/radar/crosshair
+drawing and active-perk badge drawing) runs from the swap-chain Present hook.
+Every action returns `{ok, message}` which
 `ModMenu::notify()` renders as a toast and logs. Actions without verified
 support (arbitrary round writes, power-ups, stop-spawning) return
 `{false, "Unavailable: ..."}` instead of guessing.

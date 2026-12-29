@@ -69,13 +69,25 @@ clickable so they can explain why the action is unavailable.
 - **Melee range multiplier** slider (1.0x–5.0x, default 1.0x) — scales
   `player_meleeRange` (base 64) and `player_bayonetRange` (base 85); 3.0x
   verified live as 192 / 255 in memory. Saved in `[player]`.
-- The dvar-backed player toggles/sliders are resolved lazily at runtime by the
+- **Melee width multiplier** slider (1.0x–5.0x, default 1.0x) — scales
+  `player_meleeWidth` (base 10); 2.5x verified live as 25. Saved in
+  `[player]`.
+- **Super Jump** toggle + **Jump strength multiplier** slider (1.0x–4.0x,
+  default 2.0x) — `JumpBoost` watches the local playerState origin/velocity
+  and, after a steady ground streak, adds a one-shot upward origin-Z impulse
+  of `(mult - 1) × 75` units at jump takeoff (the natural rise is ~65–76
+  units). Verified live at 3.0x: log `Super jump: launch vz=213, origin z
+  90.5 -> 240.5 (+150, 3.00x)` and a measured jump rise of 189 units (start
+  z 80.1 → 269.0). Saved in `[player]`.
+- The dvar-backed player toggles/sliders are resolved at runtime by the
   dedicated `DvarTunables` module (`src/modmenu/dvar_tunables.cpp`): it finds
   each dvar's name string in the module and scans writable memory for the
   validated `dvar_t` struct, captures the base value, then rewrites the value
   whenever it differs from the requested target (so resets during map load
-  are re-applied). Turning a toggle off restores the base. `g_speed` is
-  resolved through the same module. Saved in `[player]`.
+  are re-applied). Resolution runs on a background worker thread (with ~2 s
+  retries while a dvar is not registered yet), so it never blocks the render
+  thread or slows down game/map startup. Turning a toggle off restores the
+  base. `g_speed` is resolved through the same module. Saved in `[player]`.
 - Status line: build profile, console bridge state and whether player offsets
   are verified.
 
@@ -200,6 +212,20 @@ clickable so they can explain why the action is unavailable.
 - Saved slot coordinates are shown when present; manual **X / Y / Z** fields
   and **Apply Coordinates** write the same verified origin vector.
 
+### Camera Modifications
+
+- **Third Person Camera** toggle — writes `cg_thirdPerson` (1 / base 0).
+  Verified live: the view switches to the character from behind while active.
+- **Field of view (cg_fov, default 65)** slider (55–120°) — writes `cg_fov`
+  directly (base 65; verified live at 100° with a visibly wider view, then
+  restored to 65).
+- **Third-person range** slider (60–300, default 120) — writes
+  `cg_thirdPersonRange` while third person is on (verified live at 90 / 220,
+  then restored to 120 when third person is switched off).
+- Toggle and sliders are saved in `[camera]` (`camera_fov`,
+  `camera_third_person`, `camera_third_person_range`) and applied through the
+  same `DvarTunables` module as the player tunables.
+
 ### Aimbot Modifications
 
 - **Enable Aimbot** — master toggle (persisted in `[aimbot]`).
@@ -322,6 +348,13 @@ clickable so they can explain why the action is unavailable.
   (`give ammo`) and Insta-Kill (30 s, damage x100 through the G_Damage hook)
   are rows in the Zombies tab. They apply the effects directly; spawning an
   actual pickup entity is still unimplemented.
+- **Super Jump** (v0.4.0): `JumpBoost` module; the engine overwrites
+  velocity from its own movement state within a frame, so the boost is a
+  one-shot origin-Z impulse (verified live: 3x gave a 189-unit rise and the
+  log `Super jump: launch vz=213, origin z 90.5 -> 240.5 (+150, 3.00x)`).
+  Velocity-based scaling was tried first and had no effect on the arc.
+- **Camera** (v0.4.0): FOV and third-person camera verified live (see Camera
+  Modifications above).
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
   round-number writes, power-up entity spawning and stop-spawning. Next Round
   advances by finishing the current round instead. See

@@ -61,6 +61,10 @@ public:
     bool position_ready() const { return player_origin_addr_ != 0; }
     bool read_position(float out[3]) const;
     bool write_position(const float pos[3]);
+    /* Base of the local playerState struct (origin at +0x24, velocity at
+     * +0x30); 0 until the player-origin pattern resolves. Used by the
+     * JumpBoost module for its origin-Z jump impulse. */
+    uintptr_t player_state_base() const { return player_state_base_; }
 
     /* ---- Unlimited ammo / magazine size override ---- */
     bool ammo_ready() const { return ammo_hook_ok_; }
@@ -113,6 +117,7 @@ private:
     bool freeze_active_ = false;
 
     uintptr_t money_ptr_var_ = 0;      /* static pointer -> player save data */
+    uintptr_t player_state_base_ = 0;  /* local playerState struct base */
     uintptr_t player_origin_addr_ = 0; /* player origin [x,y,z] */
     uintptr_t entity_list_ = 0;
     uintptr_t entity_count_ = 0;

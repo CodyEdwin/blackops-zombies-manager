@@ -1,5 +1,9 @@
 /*
  * dvar_tunables.cpp - Runtime-resolved engine dvar tunables.
+ *
+ * Resolution (name scan + validated writable-memory scan) runs on a worker
+ * thread so the render thread is never blocked while the game starts up or
+ * loads a map. See dvar_tunables.hpp for the dvar_t layout and rationale.
  */
 #include "dvar_tunables.hpp"
 
@@ -19,6 +23,14 @@ struct TuneDef {
     int slot;
 };
 
+/* Dvar name strings live in the module's .rdata section; only pointers into
+ * this window are considered when scanning for dvar name-pointer fields. */
+constexpr uint32_t kRdataLo = 0x00900000u;
+constexpr uint32_t kRdataHi = 0x00C00000u;
+
+constexpr int kMaxAttempts = 150;    /* ~5 min at the 2 s retry interval */
+constexpr DWORD kRetrySleepMs = 2000;
+
 bool module_range(uint32_t v)
 {
     /* Main module image (Collection Edition base 0x400000, .rdata ends before
@@ -26,72 +38,57 @@ bool module_range(uint32_t v)
     return v >= 0x400000u && v < 0xBDF000u;
 }
 
-bool value_ok(int slot, int type, int32_t iv, float fv)
+/* Validate the initial live value of a candidate dvar_t against the range the
+ * mod expects for that setting. Keyed by name so the slot table order can grow
+ * without keeping a parallel switch in sync. */
+bool value_ok(const char *name, int type, int32_t iv, float fv)
 {
-    switch (slot) {
-    case 0: /* g_speed */
+    if (std::strcmp(name, "g_speed") == 0) {
         return type == 5 && iv >= 1 && iv <= 10000;
-    case 1: /* player_sprintUnlimited */
-    case 7: /* anim_disableWeaponSway */
-    case 8: /* r_fog */
+    }
+    if (std::strcmp(name, "player_sprintUnlimited") == 0 ||
+        std::strcmp(name, "anim_disableWeaponSway") == 0 ||
+        std::strcmp(name, "r_fog") == 0) {
         return type == 0 && iv >= 0 && iv <= 1;
-    case 2: /* player_meleeRange */
-    case 3: /* player_bayonetRange */
-        return type == 1 && std::isfinite(fv) && fv >= 1.0f && fv < 10000.0f;
-    case 4: /* bg_fallDamageMinHeight */
-    case 5: /* bg_fallDamageMaxHeight */
-        return type == 1 && std::isfinite(fv) && fv >= 1.0f && fv < 10000000.0f;
-    case 6: /* bg_viewKickScale */
-        return type == 1 && std::isfinite(fv) && fv >= 0.0f && fv < 100.0f;
-    default:
+    }
+    if (std::strcmp(name, "cg_thirdPerson") == 0) {
+        return type == 5 && iv >= 0 && iv <= 10;
+    }
+    if (type != 1 || !std::isfinite(fv)) {
         return false;
     }
+    if (std::strcmp(name, "player_meleeRange") == 0 ||
+        std::strcmp(name, "player_bayonetRange") == 0 ||
+        std::strcmp(name, "player_meleeWidth") == 0) {
+        return fv >= 0.5f && fv < 10000.0f;
+    }
+    if (std::strcmp(name, "bg_fallDamageMinHeight") == 0 ||
+        std::strcmp(name, "bg_fallDamageMaxHeight") == 0) {
+        return fv >= 1.0f && fv < 10000000.0f;
+    }
+    if (std::strcmp(name, "bg_viewKickScale") == 0) {
+        return fv >= 0.0f && fv < 100.0f;
+    }
+    if (std::strcmp(name, "cg_fov") == 0) {
+        return fv >= 30.0f && fv <= 179.0f;
+    }
+    if (std::strcmp(name, "cg_thirdPersonRange") == 0) {
+        return fv >= 30.0f && fv <= 1000.0f;
+    }
+    return false;
 }
 
-} /* namespace */
-
-void DvarTunables::ensure_resolved()
+double clampd(double v, double lo, double hi)
 {
-    if (resolved_) {
-        return;
-    }
-    const uint64_t now = GetTickCount64();
-    if (attempted_ && now - last_attempt_ms_ < 3000) {
-        return; /* throttle retries while the game is still initialising */
-    }
-    attempted_ = true;
-    last_attempt_ms_ = now;
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
-    static const TuneDef defs[kSlotCount] = {
-        { "g_speed", 5, kSpeed },
-        { "player_sprintUnlimited", 0, kSprintUnlimited },
-        { "player_meleeRange", 1, kMeleeRange },
-        { "player_bayonetRange", 1, kBayonetRange },
-        { "bg_fallDamageMinHeight", 1, kFallMin },
-        { "bg_fallDamageMaxHeight", 1, kFallMax },
-        { "bg_viewKickScale", 1, kViewKick },
-        { "anim_disableWeaponSway", 0, kWeaponSway },
-        { "r_fog", 0, kRFog },
-    };
-
-    /* 1. Locate each dvar name string inside the main module. */
-    uintptr_t name_vas[kSlotCount] = {};
-    for (int s = 0; s < kSlotCount; ++s) {
-        if (addrs_[s] != 0) {
-            continue;
-        }
-        char pat[160];
-        size_t o = 0;
-        for (const char *p = defs[s].name; *p != '\0' && o + 4 < sizeof(pat); ++p) {
-            o += (size_t)std::snprintf(pat + o, sizeof(pat) - o, "%02X ",
-                                       (unsigned char)*p);
-        }
-        std::snprintf(pat + o, sizeof(pat) - o, "00");
-        name_vas[s] = mem::pattern_scan(pat);
-    }
-
-    /* 2. Scan committed writable memory for a pointer to a name string. The
-     *    candidate dvar_t is validated field by field before acceptance. */
+/* One pass over committed writable memory looking for pointers to any of the
+ * still-missing dvar name strings. A candidate struct is accepted only when
+ * every field validates; the first valid match fills the slot. */
+void scan_memory(const TuneDef *defs, int count, const uintptr_t *name_vas,
+                 uintptr_t *addrs, float *base_f, int *base_i)
+{
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     uintptr_t cursor = (uintptr_t)si.lpMinimumApplicationAddress;
@@ -112,11 +109,11 @@ void DvarTunables::ensure_resolved()
             const size_t dwords = (size_t)mbi.RegionSize / 4;
             for (size_t k = 0; k < dwords; ++k) {
                 const uint32_t v = p[k];
-                if (!module_range(v)) {
+                if (v < kRdataLo || v >= kRdataHi) {
                     continue;
                 }
-                for (int s = 0; s < kSlotCount; ++s) {
-                    if (addrs_[s] != 0 || name_vas[s] == 0 || (uintptr_t)v != name_vas[s]) {
+                for (int s = 0; s < count; ++s) {
+                    if (addrs[s] != 0 || name_vas[s] == 0 || (uintptr_t)v != name_vas[s]) {
                         continue;
                     }
                     const uintptr_t cand = base + k * 4;
@@ -127,26 +124,29 @@ void DvarTunables::ensure_resolved()
                         continue;
                     }
                     (void)flags;
-                    if ((int)type != defs[s].type || pad != 0 || hash == 0 ||
-                        !module_range(defstr)) {
+                    /* +0x14 is a flag byte (seen changing 0 -> 1 on some dvars
+                     * after the engine touches them, e.g. cg_fov), so only
+                     * require the upper three bytes to stay zero. */
+                    if ((int)type != defs[s].type || (pad & 0xFFFFFF00u) != 0 ||
+                        hash == 0 || !module_range(defstr)) {
                         continue;
                     }
                     if (defs[s].type == 1) {
                         float fv = 0.0f;
                         if (!mem::read(cand + 0x18, fv) ||
-                            !value_ok(s, 1, 0, fv)) {
+                            !value_ok(defs[s].name, 1, 0, fv)) {
                             continue;
                         }
-                        addrs_[s] = cand;
-                        base_f_[s] = fv;
+                        addrs[s] = cand;
+                        base_f[s] = fv;
                     } else {
                         int32_t iv = 0;
                         if (!mem::read(cand + 0x18, iv) ||
-                            !value_ok(s, defs[s].type, iv, 0.0f)) {
+                            !value_ok(defs[s].name, defs[s].type, iv, 0.0f)) {
                             continue;
                         }
-                        addrs_[s] = cand;
-                        base_i_[s] = (int)iv;
+                        addrs[s] = cand;
+                        base_i[s] = (int)iv;
                     }
                     break;
                 }
@@ -157,22 +157,122 @@ void DvarTunables::ensure_resolved()
         }
         cursor = end;
     }
+}
 
-    bool all = true;
-    for (int s = 0; s < kSlotCount; ++s) {
-        if (addrs_[s] == 0) {
-            all = false;
-        }
+} /* namespace */
+
+void DvarTunables::ensure_resolving()
+{
+    bool expected = false;
+    if (!started_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return;
     }
-    resolved_ = all;
-    if (all) {
-        ZM_LOG_INFO("Tunables: dvars resolved (speed=%d melee=%.1f bayonet=%.1f fall=%.0f/%.0f kick=%.2f fog=%d)",
-                    base_i_[kSpeed], base_f_[kMeleeRange], base_f_[kBayonetRange],
-                    base_f_[kFallMin], base_f_[kFallMax], base_f_[kViewKick],
-                    base_i_[kRFog]);
+    HANDLE thread = CreateThread(nullptr, 0, &DvarTunables::thread_entry, this, 0, nullptr);
+    if (thread != nullptr) {
+        CloseHandle(thread); /* detached: the thread exits after resolving/giving up */
     } else {
-        ZM_LOG_WARN("Tunables: dvar resolution incomplete; retrying");
+        started_.store(false, std::memory_order_release);
+        ZM_LOG_WARN("Tunables: CreateThread failed (%lu); dvar tunables unavailable",
+                    (unsigned long)GetLastError());
     }
+}
+
+unsigned long __stdcall DvarTunables::thread_entry(void *self)
+{
+    static_cast<DvarTunables *>(self)->resolve_loop();
+    return 0;
+}
+
+void DvarTunables::resolve_loop()
+{
+    static const TuneDef defs[kSlotCount] = {
+        { "g_speed", 5, kSpeed },
+        { "player_sprintUnlimited", 0, kSprintUnlimited },
+        { "player_meleeRange", 1, kMeleeRange },
+        { "player_bayonetRange", 1, kBayonetRange },
+        { "player_meleeWidth", 1, kMeleeWidth },
+        { "bg_fallDamageMinHeight", 1, kFallMin },
+        { "bg_fallDamageMaxHeight", 1, kFallMax },
+        { "bg_viewKickScale", 1, kViewKick },
+        { "anim_disableWeaponSway", 0, kWeaponSway },
+        { "cg_fov", 1, kCgFov },
+        { "cg_thirdPerson", 5, kThirdPerson },
+        { "cg_thirdPersonRange", 1, kThirdPersonRange },
+        { "r_fog", 0, kRFog },
+    };
+
+    uintptr_t name_vas[kSlotCount] = {};
+    uintptr_t addrs[kSlotCount] = {};
+    float base_f[kSlotCount] = {};
+    int base_i[kSlotCount] = {};
+    int last_pending_log = -1000;
+
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        /* 1. Locate each missing dvar name string inside the main module. */
+        for (int s = 0; s < kSlotCount; ++s) {
+            if (name_vas[s] != 0 || addrs[s] != 0) {
+                continue;
+            }
+            char pat[160];
+            size_t o = 0;
+            for (const char *p = defs[s].name; *p != '\0' && o + 4 < sizeof(pat); ++p) {
+                o += (size_t)std::snprintf(pat + o, sizeof(pat) - o, "%02X ",
+                                           (unsigned char)*p);
+            }
+            std::snprintf(pat + o, sizeof(pat) - o, "00");
+            name_vas[s] = mem::pattern_scan(pat);
+        }
+
+        /* 2. Scan writable memory once for pointers to any missing name. */
+        bool need_scan = false;
+        for (int s = 0; s < kSlotCount; ++s) {
+            if (addrs[s] == 0 && name_vas[s] != 0) {
+                need_scan = true;
+            }
+        }
+        if (need_scan) {
+            scan_memory(defs, kSlotCount, name_vas, addrs, base_f, base_i);
+        }
+
+        /* 3. Publish the result only when every slot validated. */
+        int missing = 0;
+        char pending[512];
+        size_t po = 0;
+        pending[0] = '\0';
+        for (int s = 0; s < kSlotCount; ++s) {
+            if (addrs[s] != 0) {
+                continue;
+            }
+            missing++;
+            if (po + 48 < sizeof(pending)) {
+                po += (size_t)std::snprintf(pending + po, sizeof(pending) - po,
+                                            "%s%s", missing > 1 ? ", " : "", defs[s].name);
+            }
+        }
+        if (missing == 0) {
+            for (int s = 0; s < kSlotCount; ++s) {
+                addrs_[s] = addrs[s];
+                base_f_[s] = base_f[s];
+                base_i_[s] = base_i[s];
+            }
+            resolved_.store(true, std::memory_order_release);
+            ZM_LOG_INFO("Tunables: dvars resolved (speed=%d melee=%.1f/%.1f bayonet=%.1f "
+                        "fall=%.0f/%.0f kick=%.2f fov=%.0f tp=%d/%.0f fog=%d)",
+                        base_i[kSpeed], base_f[kMeleeRange], base_f[kMeleeWidth],
+                        base_f[kBayonetRange], base_f[kFallMin], base_f[kFallMax],
+                        base_f[kViewKick], base_f[kCgFov], base_i[kThirdPerson],
+                        base_f[kThirdPersonRange], base_i[kRFog]);
+            return;
+        }
+        /* Log the pending list on the first attempt and roughly every 30 s. */
+        if (attempt - last_pending_log >= 15) {
+            last_pending_log = attempt;
+            ZM_LOG_INFO("Tunables: waiting for %d dvar(s): %s", missing, pending);
+        }
+        Sleep(kRetrySleepMs);
+    }
+    ZM_LOG_WARN("Tunables: dvars still missing after %d attempts; tunables stay inactive",
+                kMaxAttempts);
 }
 
 void DvarTunables::write_float_if_needed(int slot, float target)
@@ -208,14 +308,10 @@ void DvarTunables::set_speed_multiplier(double mult)
     if (mult > 3.0) {
         mult = 3.0;
     }
-    const bool any = mult > 1.001;
-    if (!any && !resolved_) {
-        return; /* nothing requested and nothing to restore */
-    }
-    if (!resolved_) {
-        ensure_resolved();
-    }
-    if (!resolved_) {
+    if (!resolved_.load(std::memory_order_acquire)) {
+        if (mult > 1.001) {
+            ensure_resolving();
+        }
         return;
     }
     const int base = base_i_[kSpeed];
@@ -229,34 +325,38 @@ void DvarTunables::set_speed_multiplier(double mult)
     write_int_if_needed(kSpeed, target);
 }
 
-void DvarTunables::apply(bool no_fall_damage, bool infinite_sprint, double melee_mult,
-                         bool no_recoil, bool no_sway, bool no_fog)
+void DvarTunables::apply(const DvarTunableState &state)
 {
-    if (melee_mult < 1.0) {
-        melee_mult = 1.0;
-    }
-    if (melee_mult > 5.0) {
-        melee_mult = 5.0;
-    }
-    const bool any = no_fall_damage || infinite_sprint || melee_mult > 1.001 ||
-                     no_recoil || no_sway || no_fog;
-    if (!any && !resolved_) {
-        return; /* nothing requested and nothing to restore */
-    }
-    if (!resolved_) {
-        ensure_resolved();
-    }
-    if (!resolved_) {
+    const double melee = clampd(state.melee_mult, 1.0, 5.0);
+    const double width = clampd(state.melee_width_mult, 1.0, 5.0);
+    const double fov = clampd(state.fov, 55.0, 120.0);
+    const double tp_range = clampd(state.third_person_range, 60.0, 300.0);
+    const bool any = state.no_fall_damage || state.infinite_sprint ||
+                     melee > 1.001 || width > 1.001 || state.no_recoil ||
+                     state.no_sway || state.no_fog || state.third_person ||
+                     std::fabs(fov - 65.0) > 0.01;
+    if (!resolved_.load(std::memory_order_acquire)) {
+        if (any) {
+            ensure_resolving(); /* worker thread; never blocks the render thread */
+        }
         return;
     }
 
     write_int_if_needed(kSprintUnlimited,
-                        infinite_sprint ? 1 : base_i_[kSprintUnlimited]);
-    write_float_if_needed(kMeleeRange, (float)(base_f_[kMeleeRange] * melee_mult));
-    write_float_if_needed(kBayonetRange, (float)(base_f_[kBayonetRange] * melee_mult));
-    write_float_if_needed(kFallMin, no_fall_damage ? 100000.0f : base_f_[kFallMin]);
-    write_float_if_needed(kFallMax, no_fall_damage ? 100000.0f : base_f_[kFallMax]);
-    write_float_if_needed(kViewKick, no_recoil ? 0.0f : base_f_[kViewKick]);
-    write_int_if_needed(kWeaponSway, no_sway ? 1 : base_i_[kWeaponSway]);
-    write_int_if_needed(kRFog, no_fog ? 0 : base_i_[kRFog]);
+                        state.infinite_sprint ? 1 : base_i_[kSprintUnlimited]);
+    write_float_if_needed(kMeleeRange, (float)(base_f_[kMeleeRange] * melee));
+    write_float_if_needed(kBayonetRange, (float)(base_f_[kBayonetRange] * melee));
+    write_float_if_needed(kMeleeWidth, (float)(base_f_[kMeleeWidth] * width));
+    write_float_if_needed(kFallMin, state.no_fall_damage ? 100000.0f : base_f_[kFallMin]);
+    write_float_if_needed(kFallMax, state.no_fall_damage ? 100000.0f : base_f_[kFallMax]);
+    write_float_if_needed(kViewKick, state.no_recoil ? 0.0f : base_f_[kViewKick]);
+    write_int_if_needed(kWeaponSway, state.no_sway ? 1 : base_i_[kWeaponSway]);
+    /* Camera: cg_fov is written whenever it differs from the live value and
+     * returns to the 65-degree default when the slider is back at 65. Third
+     * person range is restored whenever third person is switched off. */
+    write_float_if_needed(kCgFov, (float)fov);
+    write_int_if_needed(kThirdPerson, state.third_person ? 1 : base_i_[kThirdPerson]);
+    write_float_if_needed(kThirdPersonRange,
+                          state.third_person ? (float)tp_range : base_f_[kThirdPersonRange]);
+    write_int_if_needed(kRFog, state.no_fog ? 0 : base_i_[kRFog]);
 }

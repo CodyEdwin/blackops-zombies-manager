@@ -4,6 +4,88 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.4.0] - 2026-12-28
+
+### Added — Camera tab, Super Jump, Melee Width
+
+- **New Camera tab** (main list index 6, header "Camera Modifications") backed
+  by `DvarTunables`:
+  - **Third Person Camera** toggle (`cg_thirdPerson`, base 0) and
+    **Third-person range** slider 60–300 (`cg_thirdPersonRange`, base 120).
+    Verified live: the view switches to the character from behind; range 90
+    and 220 visibly changed the distance; both restore to base when toggled
+    off. Clicking the toggle in the menu flipped `camera_third_person` and the
+    live dvar 1 → 0 → 1.
+  - **Field of view (cg_fov, default 65)** slider 55–120°. Verified live at
+    100° (visibly wider view, dvar read-back 100.0000) and restored to 65.
+  - Persisted in the new `[camera]` section (`camera_fov`,
+    `camera_third_person`, `camera_third_person_range`) in both the overlay
+    and the manager config (parse/serialize + unit tests).
+- **Super Jump** — new module `src/modmenu/jump_boost.{hpp,cpp}`
+  (`JumpBoost`), owned by `GameBridge`:
+  - Player tab toggle **Super Jump** + **Jump strength multiplier** slider
+    1.0–4.0x (default 2.0x), persisted as `player_super_jump` /
+    `player_jump_mult` in `[player]`.
+  - The local playerState layout was verified live (`0x01C08B40`: origin at
+    `+0x24`, velocity at `+0x30`). Writing velocity was overwritten by the
+    engine within a frame (no effect on the jump arc), while writing origin Z
+    mid-jump sticks — so `JumpBoost` adds a one-shot origin-Z impulse of
+    `(mult - 1) × 75` units at jump takeoff, gated on a 3-frame steady-ground
+    streak so spawn/map load cannot trigger it.
+  - Verified live at 3.0x: log `Super jump: launch vz=213, origin z 90.5 ->
+    240.5 (+150, 3.00x)` and a measured jump rise of **189 units**
+    (start z 80.1 → 269.0) versus the natural ~65–76 units. Clicking the
+    Super Jump row in the Player tab toggled `player_super_jump` 1 → 0 → 1.
+- **Melee width multiplier** slider 1.0–5.0x in the Player tab
+  (`player_melee_width_mult`, `[player]`), scaling `player_meleeWidth`
+  (base 10); 2.5x verified live as 25.0000 in memory.
+
+### Fixed — game startup / map-load hang with dvar tunables enabled
+
+- **Root cause:** `DvarTunables` scanned all committed writable memory
+  synchronously inside the Present hook (≈1 s per attempt, retried every
+  3 s). Adding the camera/melee-width dvars meant one dvar (`g_speed`) was
+  still unresolved during the frontend/map load, so the scans kept firing
+  through startup; one attempt during map load blocked the render thread for
+  about 1m38s. Result: starts that used to take ~40–60 s hung for 3+ minutes
+  whenever a tunable was enabled.
+- **Fix:** resolution (name pattern scan + validated memory scan) now runs on
+  a detached worker thread started lazily from `apply()`; `apply()` never
+  blocks and simply returns until the worker publishes the resolved table via
+  an atomic flag. The worker retries every 2 s (up to 150 attempts), logs
+  `Tunables: waiting for N dvar(s): ...` when incomplete (so pending dvars
+  are visible in the log) and then the usual `Tunables: dvars resolved (...)`
+  line. Also relaxed struct validation: the `+0x14` field is a flag byte the
+  engine can set to 1 (observed on `cg_fov`), so only its upper three bytes
+  are required to be zero.
+- **Verified live:** with camera (FOV 100, third person 220) + super jump 3x +
+  melee width 2.5x enabled, launch→gameplay took **65 s** (launch 21:08:20,
+  auto map 21:08:39, gameplay 21:09:19) and the dvars resolved during map
+  start (`waiting for 1 dvar(s): g_speed` → resolved); the same config
+  previously took 3+ minutes and timed out. Default-config clean relaunch:
+  63 s.
+
+### Changed
+
+- Main lobby list now has 11 entries (Camera Menu inserted after Teleport
+  Menu); Aimbot/ESP/Hotkeys/Settings shifted to indices 7–10.
+- Player/Camera slider labels shortened so they fit the 800x600 panel.
+- Version bumped to v0.4.0. Docs, feature plan, cheat reference and offset
+  research updated; added `docs/images/camera-tab.png` and
+  `docs/images/third-person.png`.
+
+### Verified
+
+- Clean build (`make clean && make all`, zero warnings), 14/14 C unit tests
+  (including new config keys/round-trip), `./scripts/run-tests.sh`, zero
+  Python under `src/scripts/tests`.
+- Live on the Collection Edition build: camera dvars + visuals, menu Camera
+  tab and Third Person toggle click-through (config + dvar flip), Player tab
+  Super Jump toggle click-through, Super Jump 3x rise measurement, startup
+  timing with tunables enabled, default config restored afterwards.
+
+[0.4.0]: https://github.com/CodyEdwin/blackops-zombies-manager/releases/tag/v0.4.0
+
 ## [0.3.0] - 2026-12-28
 
 ### Added — modular `DvarTunables` module and Power-Up Actions

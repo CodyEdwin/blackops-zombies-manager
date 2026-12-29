@@ -64,6 +64,14 @@ typedef struct ZmConfig {
     double   player_melee_mult;      /* 1.0 .. 5.0 */
     gboolean player_no_recoil;
     gboolean player_no_sway;
+    gboolean player_super_jump;      /* jump launch velocity impulse */
+    double   player_jump_mult;       /* 1.0 .. 4.0 jump strength */
+    double   player_melee_width_mult;/* 1.0 .. 5.0 melee width scale */
+
+    /* [camera] field of view + third-person camera (overlay dvars). */
+    double   camera_fov;             /* 55 .. 120 degrees */
+    gboolean camera_third_person;
+    double   camera_third_person_range; /* 60 .. 300 units */
 
     /* [weapons] unlimited ammo hook + magazine size override. */
     gboolean unlimited_ammo;

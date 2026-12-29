@@ -227,6 +227,13 @@ void ZMConfig::set_defaults()
     player_melee_mult = 1.0;
     player_no_recoil = false;
     player_no_sway = false;
+    player_super_jump = false;
+    player_jump_mult = 2.0;
+    player_melee_width_mult = 1.0;
+
+    camera_fov = 65.0;
+    camera_third_person = false;
+    camera_third_person_range = 120.0;
 
     unlimited_ammo = false;
     magazine_size = 420;
@@ -418,6 +425,32 @@ bool config_load(ZMConfig &cfg)
                 cfg.player_no_recoil = parse_bool(value, cfg.player_no_recoil);
             } else if (iequals(key, "player_no_sway")) {
                 cfg.player_no_sway = parse_bool(value, cfg.player_no_sway);
+            } else if (iequals(key, "player_super_jump")) {
+                cfg.player_super_jump = parse_bool(value, cfg.player_super_jump);
+            } else if (iequals(key, "player_jump_mult")) {
+                double v = std::atof(value.c_str());
+                if (v < 1.0) v = 1.0;
+                if (v > 4.0) v = 4.0;
+                cfg.player_jump_mult = v;
+            } else if (iequals(key, "player_melee_width_mult")) {
+                double v = std::atof(value.c_str());
+                if (v < 1.0) v = 1.0;
+                if (v > 5.0) v = 5.0;
+                cfg.player_melee_width_mult = v;
+            }
+        } else if (section == "camera") {
+            if (iequals(key, "camera_fov")) {
+                double v = std::atof(value.c_str());
+                if (v < 55.0) v = 55.0;
+                if (v > 120.0) v = 120.0;
+                cfg.camera_fov = v;
+            } else if (iequals(key, "camera_third_person")) {
+                cfg.camera_third_person = parse_bool(value, cfg.camera_third_person);
+            } else if (iequals(key, "camera_third_person_range")) {
+                double v = std::atof(value.c_str());
+                if (v < 60.0) v = 60.0;
+                if (v > 300.0) v = 300.0;
+                cfg.camera_third_person_range = v;
             }
         } else if (section == "weapons") {
             if (iequals(key, "unlimited_ammo")) {
@@ -523,15 +556,34 @@ bool config_save_player(const ZMConfig &cfg)
 {
     char speed[32];
     char melee[32];
+    char jump[32];
+    char width[32];
     snprintf(speed, sizeof(speed), "%.2f", cfg.player_speed_mult);
     snprintf(melee, sizeof(melee), "%.2f", cfg.player_melee_mult);
+    snprintf(jump, sizeof(jump), "%.2f", cfg.player_jump_mult);
+    snprintf(width, sizeof(width), "%.2f", cfg.player_melee_width_mult);
     return update_ini(cfg.path, "player",
                       { { "player_speed_mult", speed },
                         { "player_no_fall_damage", cfg.player_no_fall_damage ? "1" : "0" },
                         { "player_infinite_sprint", cfg.player_infinite_sprint ? "1" : "0" },
                         { "player_melee_mult", melee },
                         { "player_no_recoil", cfg.player_no_recoil ? "1" : "0" },
-                        { "player_no_sway", cfg.player_no_sway ? "1" : "0" } });
+                        { "player_no_sway", cfg.player_no_sway ? "1" : "0" },
+                        { "player_super_jump", cfg.player_super_jump ? "1" : "0" },
+                        { "player_jump_mult", jump },
+                        { "player_melee_width_mult", width } });
+}
+
+bool config_save_camera(const ZMConfig &cfg)
+{
+    char fov[32];
+    char range[32];
+    snprintf(fov, sizeof(fov), "%.0f", cfg.camera_fov);
+    snprintf(range, sizeof(range), "%.0f", cfg.camera_third_person_range);
+    return update_ini(cfg.path, "camera",
+                      { { "camera_fov", fov },
+                        { "camera_third_person", cfg.camera_third_person ? "1" : "0" },
+                        { "camera_third_person_range", range } });
 }
 
 bool config_save_weapons(const ZMConfig &cfg)

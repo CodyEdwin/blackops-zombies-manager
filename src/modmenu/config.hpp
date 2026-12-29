@@ -60,6 +60,14 @@ struct ZMConfig {
     double      player_melee_mult = 1.0;    /* 1.0 .. 5.0 (melee range scale) */
     bool        player_no_recoil = false;
     bool        player_no_sway = false;
+    bool        player_super_jump = false;  /* jump launch velocity impulse */
+    double      player_jump_mult = 2.0;     /* 1.0 .. 4.0 jump strength */
+    double      player_melee_width_mult = 1.0; /* 1.0 .. 5.0 melee width scale */
+
+    /* [camera] field of view + third-person camera (dvars). */
+    double      camera_fov = 65.0;                 /* 55 .. 120 degrees */
+    bool        camera_third_person = false;
+    double      camera_third_person_range = 120.0; /* 60 .. 300 units */
 
     /* [weapons] unlimited ammo hook + magazine size override (Collection
      * Edition ammo clamp hook). */
@@ -88,8 +96,10 @@ bool config_save_vision(const ZMConfig &cfg);
 bool config_save_weapons(const ZMConfig &cfg);
 /* Persist [zombies] (health / damage multipliers). */
 bool config_save_zombies(const ZMConfig &cfg);
-/* Persist [player] (speed multiplier). */
+/* Persist [player] (movement / weapon tunables). */
 bool config_save_player(const ZMConfig &cfg);
+/* Persist [camera] (FOV + third-person camera). */
+bool config_save_camera(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

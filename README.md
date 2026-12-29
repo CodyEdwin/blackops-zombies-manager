@@ -72,9 +72,16 @@ anti-cheat.
     playing with the lobby closed.
   - **Player tunables** (each with its own toggle/slider): speed multiplier
     1–3x (`g_speed`), **Infinite Sprint**, **No Fall Damage**, **No Recoil**,
-    **No Weapon Sway**, and **Melee range multiplier** 1–5x — dvar-backed
+    **No Weapon Sway**, **Melee range multiplier** 1–5x, **Melee width
+    multiplier** 1–5x (`player_meleeWidth`) and **Super Jump** toggle +
+    1–4x jump-strength slider (a one-shot origin-Z impulse at jump takeoff,
+    verified live: 3x gave a ~189-unit rise vs ~65–76 natural) — dvar-backed
     and written live. **Teleport To Nearest Zombie** joins the teleport slots;
     console `god` / `noclip` remain.
+  - **Camera tab**: **Field of view** slider 55–120° (`cg_fov`, default 65)
+    and **Third Person Camera** toggle + distance slider 60–300
+    (`cg_thirdPerson` / `cg_thirdPersonRange`, default 120) — both verified
+    live and restored to engine defaults when reset.
   - Full feature catalogue with status per item: `docs/feature-plan.md`.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,
@@ -96,10 +103,12 @@ anti-cheat.
     appear. Directly setting an arbitrary round number, power-up entity
     spawning and stop-spawning remain unimplemented and are described as such
     in the menu (no guessed writes).
-  - **Modular code**: engine dvars (speed, sprint, fall damage, melee range,
-    recoil, sway, fog) live in their own `DvarTunables` module with a lazy
-    name-based resolver; memory cheats/hooks, ESP, aimbot, triggerbot, config
-    and UI are separate modules.
+  - **Modular code**: engine dvars (speed, sprint, fall damage, melee
+    range/width, recoil, sway, camera FOV / third person, fog) live in their
+    own `DvarTunables` module with a lazy name-based resolver that runs on a
+    worker thread (never blocks the render thread or startup); super jump
+    lives in `JumpBoost`; memory cheats/hooks, ESP, aimbot, triggerbot,
+    config and UI are separate modules.
   - Console-command actions via pattern-resolved `Cbuf_AddText` (god, noclip,
     give weapon / Pack-a-Punch, refill ammo, notarget, fast_restart, quick
     console).
@@ -125,6 +134,10 @@ anti-cheat.
 | ESP settings | Console cheat verified (`god`) | ESP + aimbot in-game |
 |---|---|---|
 | ![ESP menu](docs/images/overlay-esp.png) | ![God mode](docs/images/godmode-on.png) | ![ESP and aimbot](docs/images/esp-aimbot-ingame.png) |
+
+| Camera tab (FOV + third person) | Third-person camera live |
+|---|---|
+| ![Camera tab](docs/images/camera-tab.png) | ![Third person](docs/images/third-person.png) |
 
 ## Quick start
 

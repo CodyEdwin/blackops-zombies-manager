@@ -83,13 +83,13 @@ bool contains_ci(const std::string &haystack, const std::string &needle)
     return lower_copy(haystack).find(lower_copy(needle)) != std::string::npos;
 }
 
-constexpr int kTabCount = 10;
+constexpr int kTabCount = 11;
 
 /* Top-level lobby list; plain centered labels like the reference menu. */
 const char *const kMainItems[kTabCount] = {
     "Player Menu", "Weapons Menu", "Zombies Menu", "Round Menu",
-    "Perk Menu", "Teleport Menu", "Aimbot Menu", "ESP Menu",
-    "Hotkeys", "Settings"
+    "Perk Menu", "Teleport Menu", "Camera Menu", "Aimbot Menu",
+    "ESP Menu", "Hotkeys", "Settings"
 };
 
 /* Submenu header titles (reference uses page titles such as "Main
@@ -97,7 +97,8 @@ const char *const kMainItems[kTabCount] = {
 const char *const kMenuTitles[kTabCount] = {
     "Player Modifications", "Weapons Menu", "Zombie Modifications",
     "Round Modifications", "Perk Modifications", "Teleport Menu",
-    "Aimbot Modifications", "ESP / Visuals", "Hotkeys", "Settings"
+    "Camera Modifications", "Aimbot Modifications", "ESP / Visuals",
+    "Hotkeys", "Settings"
 };
 
 /* 900p reference geometry, measured from the EnCoReV8 capture (640x360 is
@@ -597,10 +598,11 @@ void ModMenu::draw_submenu(bool &show_menu)
         case 3: draw_round_tab(); break;
         case 4: draw_perks_tab(); break;
         case 5: draw_teleport_tab(); break;
-        case 6: draw_aimbot_tab(); break;
-        case 7: draw_esp_tab(); break;
-        case 8: draw_hotkeys_tab(); break;
-        case 9: draw_settings_tab(); break;
+        case 6: draw_camera_tab(); break;
+        case 7: draw_aimbot_tab(); break;
+        case 8: draw_esp_tab(); break;
+        case 9: draw_hotkeys_tab(); break;
+        case 10: draw_settings_tab(); break;
         default: break;
         }
         ImGui::Spacing();
@@ -711,6 +713,10 @@ void ModMenu::draw_player_tab()
         cfg_.player_no_sway = !cfg_.player_no_sway;
         config_save_player(cfg_);
     }
+    if (lobby_row(cfg_.player_super_jump ? "Super Jump (ON)" : "Super Jump (OFF)")) {
+        cfg_.player_super_jump = !cfg_.player_super_jump;
+        config_save_player(cfg_);
+    }
     if (lobby_row("Add 500 Points", true, !points)) {
         action(cheats_.add_points(500));
     }
@@ -748,11 +754,29 @@ void ModMenu::draw_player_tab()
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_player(cfg_);
     }
-    ImGui::TextUnformatted("Melee range multiplier (knife / bayonet)");
+    ImGui::TextUnformatted("Melee range multiplier");
     float melee = (float)cfg_.player_melee_mult;
     ImGui::SetNextItemWidth(form_avail());
     if (ImGui::SliderFloat("##player_melee_mult", &melee, 1.0f, 5.0f, "%.2fx")) {
         cfg_.player_melee_mult = melee;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
+    ImGui::TextUnformatted("Melee width multiplier");
+    float melee_width = (float)cfg_.player_melee_width_mult;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_melee_width_mult", &melee_width, 1.0f, 5.0f, "%.2fx")) {
+        cfg_.player_melee_width_mult = melee_width;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_player(cfg_);
+    }
+    ImGui::TextUnformatted("Jump strength multiplier");
+    float jump_mult = (float)cfg_.player_jump_mult;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##player_jump_mult", &jump_mult, 1.0f, 4.0f, "%.2fx")) {
+        cfg_.player_jump_mult = jump_mult;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         config_save_player(cfg_);
@@ -1060,6 +1084,47 @@ void ModMenu::draw_teleport_tab()
     ImGui::EndDisabled();
     note("Tip: save a slot on solid ground before testing teleport; writing bad coordinates "
          "can drop you out of the map.");
+    ImGui::Unindent(kFormPad * s);
+    ImGui::PopFont();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Camera tab                                                                */
+/* ------------------------------------------------------------------------- */
+
+void ModMenu::draw_camera_tab()
+{
+    const float s = ui_scale();
+    if (lobby_row(cfg_.camera_third_person ? "Third Person Camera (ON)"
+                                           : "Third Person Camera (OFF)")) {
+        cfg_.camera_third_person = !cfg_.camera_third_person;
+        config_save_camera(cfg_);
+    }
+
+    ImGui::PushFont(overlay::fonts().small);
+    ImGui::Indent(kFormPad * s);
+    ImGui::Spacing();
+    note("Camera dvars applied live by the DvarTunables module: cg_fov, "
+         "cg_thirdPerson and cg_thirdPersonRange. Reset here returns them to "
+         "the engine defaults (FOV 65, third person off, range 120).");
+    ImGui::TextUnformatted("Field of view (cg_fov, default 65)");
+    float fov = (float)cfg_.camera_fov;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##camera_fov", &fov, 55.0f, 120.0f, "%.0f deg")) {
+        cfg_.camera_fov = fov;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_camera(cfg_);
+    }
+    ImGui::TextUnformatted("Third-person range");
+    float range = (float)cfg_.camera_third_person_range;
+    ImGui::SetNextItemWidth(form_avail());
+    if (ImGui::SliderFloat("##camera_tp_range", &range, 60.0f, 300.0f, "%.0f")) {
+        cfg_.camera_third_person_range = range;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        config_save_camera(cfg_);
+    }
     ImGui::Unindent(kFormPad * s);
     ImGui::PopFont();
 }

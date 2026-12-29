@@ -4,9 +4,9 @@
  * Layout mirrors the classic EnCoReV8 BO1 modded-lobby menu: a translucent
  * right-side panel with a red header bar and a centered list; selecting an
  * item opens a submenu in the same style. Categories: Player, Weapons,
- * Zombies, Round, Perks, Teleport, Hotkeys, Settings. All gameplay actions
- * delegate to Cheats; hotkey editing delegates to HotkeyManager;
- * configuration is stored in the shared INI file.
+ * Zombies, Round, Perks, Teleport, Camera, Aimbot, ESP, Hotkeys, Settings.
+ * All gameplay actions delegate to Cheats; hotkey editing delegates to
+ * HotkeyManager; configuration is stored in the shared INI file.
  */
 #ifndef ZM_MOD_MENU_HPP
 #define ZM_MOD_MENU_HPP
@@ -103,6 +103,7 @@ private:
     void draw_round_tab();
     void draw_perks_tab();
     void draw_teleport_tab();
+    void draw_camera_tab();
     void draw_aimbot_tab();
     void draw_esp_tab();
     void draw_hotkeys_tab();

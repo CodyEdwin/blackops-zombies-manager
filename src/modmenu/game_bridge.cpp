@@ -84,6 +84,7 @@ void GameBridge::init(ZMConfig *cfg, HWND hwnd)
         ZM_LOG_WARN("Console bridge: Cbuf_AddText signature not found; console actions unavailable");
     }
     memory_.resolve();
+    jump_boost_.attach(memory_.player_state_base());
     ZM_LOG_INFO("GameBridge init: hwnd=%p console_enabled=%d profile_verified=%d",
                 (void *)hwnd_, cfg_ != nullptr && cfg_->console_enabled ? 1 : 0,
                 profile_.verified ? 1 : 0);
