@@ -35,6 +35,7 @@ the manager's Hotkeys page shows the current bindings from `config.ini`.
 | Teleport to saved position | `teleport_saved` | `F10` | Memory |
 | Freeze zombies | `freeze_zombies` | `F11` | Memory |
 | Restart map (quick) | `quick_restart` | `F12` | Console |
+| Diagnostic snapshot (BMP + state) | `screenshot` | `-` (or numpad `-`) | Mod |
 
 Hotkey syntax: single keys (`+`, `F1`, `Home`, `Delete`, `PageUp`, letters
 and digits), modifiers (`Ctrl+F1`, `Alt+Q`, `Shift+Delete`), and mouse
@@ -376,6 +377,20 @@ clickable so they can explain why the action is unavailable.
   Around Me** verified live (6 zombies moved to 72/96-unit ring); triggerbot
   burst count/gap verified live by fire-rate comparison (24 vs 12 taps in
   5 s).
+- **Guide panel & diagnostics** (v0.6.0): the top-left guide panel is driven
+  by `[guide]` (`guide_enabled`, `guide_title`, `guide_text` with `|`-separated
+  lines, `guide_status`, `guide_autoshot_ms`, capped at 60 snapshots per
+  run). Pressing `-` saves `shot_<timestamp>.bmp` plus a same-frame
+  `shot_<timestamp>_state.txt` in
+  `~/.local/state/blackops-zombies-manager/screenshots/` containing the
+  config summary, live dvar read-backs, chams state/candidates, aimbot
+  status, input state, world snapshot, per-zombie details and a ~3 s
+  per-frame trace. **Chams** is experimental and shipped disabled: the
+  runtime draw-count heuristic still learns prop textures (carpet strips,
+  rope posts, sconces) instead of zombies; see `docs/offset-research.md`.
+  **Shoot Through Walls** was tested with multiple weapons and does not
+  work (dvar writes succeed but bullets still stop at walls), so it is not
+  exposed in the menu.
 - **Still not implemented** (stated in the menu, never guessed): arbitrary
   round-number writes, power-up entity spawning and stop-spawning. Next Round
   advances by finishing the current round instead. See

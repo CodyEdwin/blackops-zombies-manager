@@ -193,6 +193,11 @@ void ZMConfig::set_defaults()
     show_fps = false;
     theme = "reddot";
     console_enabled = true;
+    guide_enabled = false;
+    guide_title.clear();
+    guide_text.clear();
+    guide_status = false;
+    guide_autoshot_ms = 0;
 
     aimbot_enabled = false;
     aimbot_ads_only = true;
@@ -222,6 +227,9 @@ void ZMConfig::set_defaults()
     esp_fov_circle = true;
     esp_fullbright = false;
     esp_nofog = false;
+    chams_enabled = false;
+    chams_color = 0;
+    chams_through_walls = true;
 
     player_speed_mult = 1.0;
     player_no_fall_damage = false;
@@ -242,6 +250,7 @@ void ZMConfig::set_defaults()
 
     unlimited_ammo = false;
     magazine_size = 420;
+    shoot_through_walls = false;
 
     zombie_health_multiplier = 1.0;
     zombie_damage_multiplier = 1.0;
@@ -327,6 +336,21 @@ bool config_load(ZMConfig &cfg)
                 cfg.theme = value;
             } else if (iequals(key, "enable_console")) {
                 cfg.console_enabled = parse_bool(value, cfg.console_enabled);
+            }
+        } else if (section == "guide") {
+            if (iequals(key, "guide_enabled")) {
+                cfg.guide_enabled = parse_bool(value, cfg.guide_enabled);
+            } else if (iequals(key, "guide_title")) {
+                cfg.guide_title = value;
+            } else if (iequals(key, "guide_text")) {
+                cfg.guide_text = value;
+            } else if (iequals(key, "guide_status")) {
+                cfg.guide_status = parse_bool(value, cfg.guide_status);
+            } else if (iequals(key, "guide_autoshot_ms")) {
+                int v = std::atoi(value.c_str());
+                if (v < 0) v = 0;
+                if (v > 10000) v = 10000;
+                cfg.guide_autoshot_ms = v;
             }
         } else if (section == "overlay") {
             if (iequals(key, "overlay_scale")) {
@@ -468,6 +492,17 @@ bool config_load(ZMConfig &cfg)
                 if (v > 1.5) v = 1.5;
                 cfg.player_strafe_speed_scale = v;
             }
+        } else if (section == "chams") {
+            if (iequals(key, "chams_enabled")) {
+                cfg.chams_enabled = parse_bool(value, cfg.chams_enabled);
+            } else if (iequals(key, "chams_color")) {
+                int v = std::atoi(value.c_str());
+                if (v < 0) v = 0;
+                if (v > 7) v = 7;
+                cfg.chams_color = v;
+            } else if (iequals(key, "chams_through_walls")) {
+                cfg.chams_through_walls = parse_bool(value, cfg.chams_through_walls);
+            }
         } else if (section == "camera") {
             if (iequals(key, "camera_fov")) {
                 double v = std::atof(value.c_str());
@@ -490,6 +525,8 @@ bool config_load(ZMConfig &cfg)
                 if (v < 20) v = 20;
                 if (v > 999) v = 999;
                 cfg.magazine_size = v;
+            } else if (iequals(key, "shoot_through_walls")) {
+                cfg.shoot_through_walls = parse_bool(value, cfg.shoot_through_walls);
             }
         } else if (section == "zombies") {
             auto clampd = [](double v, double lo, double hi) {
@@ -637,7 +674,18 @@ bool config_save_weapons(const ZMConfig &cfg)
     snprintf(mag, sizeof(mag), "%d", cfg.magazine_size);
     return update_ini(cfg.path, "weapons",
                       { { "unlimited_ammo", cfg.unlimited_ammo ? "1" : "0" },
-                        { "magazine_size", mag } });
+                        { "magazine_size", mag },
+                        { "shoot_through_walls", cfg.shoot_through_walls ? "1" : "0" } });
+}
+
+bool config_save_chams(const ZMConfig &cfg)
+{
+    char color[16];
+    snprintf(color, sizeof(color), "%d", cfg.chams_color);
+    return update_ini(cfg.path, "chams",
+                      { { "chams_enabled", cfg.chams_enabled ? "1" : "0" },
+                        { "chams_color", color },
+                        { "chams_through_walls", cfg.chams_through_walls ? "1" : "0" } });
 }
 
 bool config_save_zombies(const ZMConfig &cfg)

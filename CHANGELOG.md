@@ -4,6 +4,75 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.6.0] - 2026-12-29
+
+### Added — In-game guide panel, one-key diagnostics, tunable fixes
+
+- **In-game guide panel** (top-left, `[guide]` config section):
+  `guide_enabled`, `guide_title`, a `|`-separated multi-line `guide_text`, an
+  optional live `guide_status` line (`STATUS zombies=… on_screen=…
+  chams_tex=… pen=… menu=…`) and `guide_autoshot_ms` (auto snapshot every
+  N ms, capped at 60 per run). The panel is hidden while the mod lobby is
+  open. The manager config editor and the overlay share the same keys.
+- **One-key diagnostics snapshot on `-`** (`screenshot` hotkey, default `-`;
+  numpad minus also accepted): saves a backbuffer BMP plus a companion
+  `_state.txt` captured from the same frame to
+  `~/.local/state/blackops-zombies-manager/screenshots/`. The state dump
+  contains the config summary, live dvar read-backs, chams learning state and
+  candidates, aimbot status, input state (`rmb_msg`, `rmb_async`, XInput,
+  foreground), the world/camera snapshot, every zombie's HP / distance /
+  position / screen box, and a rolling ~3 s per-frame trace (yaw/pitch,
+  right-mouse message state, aimbot active, target, foreground, zombie
+  count). Log timestamps now include milliseconds.
+- **Shoot Through Walls — does not work (no UI toggle shipped)**:
+  writing the engine penetration dvars `penetrationCount`,
+  `penetrationCount_allies`, `penetrationCount_axis` to the registered
+  maximum (5) through `DvarTunables` works and reads back live, but live
+  testing (multiple weapons, dvar at max) showed bullets still do not pass
+  through walls. The toggle was removed from the Weapons tab and the feature
+  is forced off; `[weapons] shoot_through_walls` is kept only as a reserved
+  config key. `sv_SuperPenetrate` and `bullet_penetrationEnabled` exist in
+  the exe's dvar table but their dvar pointers are never read by code, so
+  they are dead in this build. A working version needs a real hook of the
+  engine's bullet trace / penetration routine, or a damage bridge.
+- **Experimental Chams** (ESP tab, `[chams]`): `chams_enabled`, `chams_color`
+  (8-colour palette), `chams_through_walls`. A D3D9
+  `DrawIndexedPrimitive` hook learns character-atlas textures at runtime and
+  renders flat-colour visible / hidden passes. **Not ready for release:
+  disabled by default.** The current draw-count heuristic can still pick
+  world props (carpet strips, railings); see `docs/offset-research.md` for the
+  research data and the planned positional matcher.
+- **Research/diagnostic switches** (environment variables, off by default):
+  `ZOMBIES_MANAGER_DRAWLOG`, `ZOMBIES_MANAGER_DRAWCONST`,
+  `ZOMBIES_MANAGER_DRAWSTATS`, `ZOMBIES_MANAGER_CENSUS`,
+  `ZOMBIES_MANAGER_CHAMS_PROBE[_FILE]`. They write draw-call statistics and
+  can paint candidate textures via a probe file; never active in normal play.
+
+### Fixed
+
+- **Aim Mode ADS Only**: the aimbot now gates on right-mouse
+  press/release messages delivered to the game window instead of
+  `GetAsyncKeyState`, which can stay stale under Wine, and ignores input when
+  another application owns the foreground. Key/button release messages are
+  forwarded to the game even while the mod lobby is open so opening the menu
+  while holding a button can no longer leave ADS or movement stuck.
+- **ADS + knife lobby gesture** requires the game window to own the
+  foreground (no more accidental opens while using other apps).
+- **Menu hotkeys**: auto-repeat is filtered from tracked key state (holding
+  `-` produced repeated snapshots because Wine did not set the repeat bit).
+- **Dvar resolver**: the worker-thread memory scan now pauses around
+  map/restart console commands (`map`, `devmap`, `fast_restart`, `quick_restart`,
+  `restart`) and aborts an in-progress scan, fixing a game freeze when the
+  resolver was still retrying (missing `g_speed`) while a level loaded.
+- **Super Jump / camera / input** behaviour unchanged from 0.5.0.
+
+### Notes
+
+- Controls audit: the earlier "gun aims down sights by itself" report was
+  caused by the in-game Controls screen having `ATTACK` unbound and `TOGGLE
+  ADS` bound to mouse 1; the README troubleshooting section now explains how
+  to reset controls.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added — Triggerbot burst control, Group Zombies, movement speed scales

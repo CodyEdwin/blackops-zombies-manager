@@ -17,6 +17,12 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
 void on_reset_before(IDirect3DDevice9 *device);
 void on_reset_after(IDirect3DDevice9 *device, HRESULT result);
 
+/* Research diagnostics: log the current world snapshot (camera + each zombie's
+ * world position) so a DrawIndexedPrimitive capture can be matched against it. */
+void log_world_for_drawlog();
+/* Research diagnostics: live zombie counts (alive in world snapshot, on screen). */
+void debug_counts(int *alive, int *on_screen);
+
 } /* namespace overlay */
 
 #endif /* ZM_OVERLAY_HPP */

@@ -410,6 +410,12 @@ ZmActionId HotkeyManager::find_matching(int vk, bool ctrl, bool alt, bool shift)
                 shift_ok = true;
             }
         }
+        /* "-" matches both the main-row minus and the numeric keypad minus. */
+        if (hk.vk == VK_OEM_MINUS && !hk.shift) {
+            if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
+                vk_ok = true;
+            }
+        }
         if (vk_ok && hk.ctrl == ctrl && hk.alt == alt && shift_ok) {
             return (ZmActionId)i;
         }

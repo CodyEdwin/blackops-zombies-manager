@@ -15,6 +15,7 @@
 #include "imgui_impl_win32.h"
 
 #include "aimbot.hpp"
+#include "chams.hpp"
 #include "cheats.hpp"
 #include "config.hpp"
 #include "esp.hpp"
@@ -48,6 +49,29 @@ struct AppState {
     HWND hwnd = nullptr;
     WNDPROC old_wndproc = nullptr;
     bool show_menu = false;
+    bool screenshot_requested = false;
+    int autoshot_count = 0;
+    DWORD autoshot_last_ms = 0;
+    /* Button/key state tracked from the game window's own messages (reliable
+     * under Wine; GetAsyncKeyState can stay stale after missed releases). */
+    bool rmb_down = false;
+    bool v_down = false;
+    bool key_down[256] = {};
+    /* Rolling per-frame input/camera trace (about 3 s at 60 fps) printed by
+     * the diagnostic snapshot to catch flicker between frames. */
+    static constexpr int kTraceLen = 180;
+    struct FrameTrace {
+        DWORD ms;
+        float yaw;
+        float pitch;
+        unsigned char rmb;
+        unsigned char aim;
+        unsigned char target;
+        unsigned char fg;
+        unsigned char zombies;
+    };
+    FrameTrace trace[kTraceLen] = {};
+    int trace_pos = 0;
     bool cursor_released = false;
     bool menu_pause_sent = false;
     bool prev_toggle_gesture = false;
@@ -133,13 +157,110 @@ void draw_perk_badges()
 }
 
 /*
+ * In-game instruction / test checklist panel (config [guide]). Shown top-left
+ * while playing; read-only (NoInputs) so it never steals the mouse or keys.
+ * Steps in guide_text are separated by '|'. Used to guide live tests without
+ * opening the lobby.
+ */
+int zombies_on_screen(const WorldState &ws, int *first_index);
+
+bool guide_panel_active()
+{
+    /* Hidden while the lobby is open so the panel never overlaps the menu. */
+    return g_app.cfg.guide_enabled && !g_app.show_menu &&
+           !(g_app.cfg.guide_title.empty() && g_app.cfg.guide_text.empty());
+}
+
+void draw_guide_panel()
+{
+    const ZMConfig &cfg = g_app.cfg;
+    const ImGuiIO &io = ImGui::GetIO();
+    const float disp_scale = (io.DisplaySize.y > 1.0f) ? (io.DisplaySize.y / 900.0f) : 1.0f;
+    float s = (float)cfg.overlay_scale * disp_scale;
+    if (s < 0.55f) {
+        s = 0.55f;
+    }
+    ImGui::SetNextWindowPos(ImVec2(22.0f * s, 22.0f * s), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.0f); /* use the explicit WindowBg color below */
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.04f, 0.05f, 0.88f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.96f, 0.25f, 0.25f, 0.95f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.92f, 0.92f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * s, 12.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * s, 5.0f * s));
+    if (ImGui::Begin("##zm_guide", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+        if (!cfg.guide_title.empty()) {
+            if (g_fonts.ui != nullptr) {
+                ImGui::PushFont(g_fonts.ui);
+            }
+            ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.30f, 1.0f), "%s", cfg.guide_title.c_str());
+            if (g_fonts.ui != nullptr) {
+                ImGui::PopFont();
+            }
+        }
+        if (g_fonts.small != nullptr) {
+            ImGui::PushFont(g_fonts.small);
+        }
+        ImGui::PushTextWrapPos(390.0f * s);
+        size_t start = 0;
+        while (!cfg.guide_text.empty() && start <= cfg.guide_text.size()) {
+            const size_t bar = cfg.guide_text.find('|', start);
+            const std::string line = (bar == std::string::npos)
+                                         ? cfg.guide_text.substr(start)
+                                         : cfg.guide_text.substr(start, bar - start);
+            if (!line.empty()) {
+                ImGui::TextWrapped("%s", line.c_str());
+            }
+            if (bar == std::string::npos) {
+                break;
+            }
+            start = bar + 1;
+        }
+        ImGui::PopTextWrapPos();
+        const std::string shot_key = g_app.hotkeys.binding(ZM_ACTION_SCREENSHOT);
+        if (!shot_key.empty()) {
+            ImGui::TextDisabled("Screenshot: press  %s", shot_key.c_str());
+        }
+        if (cfg.guide_status) {
+            const WorldState &ws = g_app.world.state();
+            const int on_screen = zombies_on_screen(ws, nullptr);
+            ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.70f, 1.0f),
+                               "STATUS  zombies=%d  on_screen=%d  chams_tex=%d  pen=%d  menu=%s",
+                               (int)ws.zombies.size(), on_screen, chams::learned_count(),
+                               g_app.bridge.tunables().live_int("penetrationCount"),
+                               g_app.show_menu ? "open" : "closed");
+        }
+        if (g_fonts.small != nullptr) {
+            ImGui::PopFont();
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(3);
+}
+
+/*
  * EnCoRe-style toggle gesture: aim down sights and press the knife/melee
  * button. On an Xbox controller that is hold LT + click R3 (right stick) —
  * the BO1 default bindings (BUTTON_RSTICK "+melee"). On keyboard/mouse it is
- * hold right mouse button + V (MOUSE2 "+toggleads_throw", V "+melee").
+ * hold right mouse button (ADS) + V (knife) — the user asked for this
+ * gesture to stay, so the mod menu opens by aiming and knifing.
  */
 bool detect_toggle_gesture()
 {
+    /* Only react while the game itself owns the foreground. Otherwise typing
+     * or using shortcuts in other apps (RMB + V) would toggle the lobby. */
+    HWND fg = GetForegroundWindow();
+    if (fg == nullptr) {
+        return false;
+    }
+    if (fg != g_app.hwnd && GetAncestor(fg, GA_ROOT) != g_app.hwnd) {
+        return false;
+    }
     bool ads = false;
     bool knife = false;
 
@@ -156,8 +277,7 @@ bool detect_toggle_gesture()
             break;
         }
     }
-    if ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 &&
-        (GetAsyncKeyState('V') & 0x8000) != 0) {
+    if (g_app.rmb_down && g_app.v_down) {
         ads = true;
         knife = true;
     }
@@ -262,6 +382,22 @@ void on_hotkey(ZmActionId id);
 
 LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
+    /* Track right-mouse and V state from window messages; used for the ADS-only
+     * aimbot gate and the ADS + knife lobby gesture. */
+    if (msg == WM_RBUTTONDOWN) {
+        g_app.rmb_down = true;
+    } else if (msg == WM_RBUTTONUP) {
+        g_app.rmb_down = false;
+    } else if (msg == WM_KEYDOWN && wparam == 'V') {
+        g_app.v_down = true;
+    } else if (msg == WM_KEYUP && wparam == 'V') {
+        g_app.v_down = false;
+    } else if (msg == WM_KILLFOCUS) {
+        g_app.rmb_down = false;
+        g_app.v_down = false;
+        memset(g_app.key_down, 0, sizeof(g_app.key_down));
+    }
+
     /* Hotkey capture gets first refusal on all input. */
     if (g_app.hotkeys.capturing()) {
         if (g_app.hotkeys.handle_capture_message(msg, wparam, lparam)) {
@@ -271,10 +407,19 @@ LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
 
     /* Message-based hotkey dispatch: works on key-down regardless of whether
      * GetAsyncKeyState polling catches the tap under Wine. */
+    if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+        g_app.key_down[(unsigned)wparam & 0xFF] = false;
+    }
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_XBUTTONDOWN ||
         msg == WM_MBUTTONDOWN || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
-        bool is_repeat = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) &&
-                         ((lparam & (1 << 30)) != 0);
+        /* Filter auto-repeat ourselves: Wine does not always set the repeat
+         * bit in lparam, which made holding a hotkey fire it every repeat. */
+        bool is_repeat = false;
+        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+            const unsigned kv = (unsigned)wparam & 0xFF;
+            is_repeat = g_app.key_down[kv] || ((lparam & (1 << 30)) != 0);
+            g_app.key_down[kv] = true;
+        }
         if (!is_repeat) {
             int vk = 0;
             if (msg == WM_XBUTTONDOWN) {
@@ -310,7 +455,18 @@ LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         }
         ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam);
         if (is_input_message(msg)) {
-            return 0; /* capture input so the game does not react behind the menu */
+            /* Let key/button RELEASE messages reach the game even while the
+             * menu is open. The game saw the matching press before the menu
+             * opened (for example right mouse for ADS while the ADS+knife
+             * gesture opened the lobby); swallowing the release leaves the
+             * game thinking the button is still held -> stuck ADS / stuck
+             * movement after the menu closes. */
+            const bool release_msg =
+                msg == WM_KEYUP || msg == WM_SYSKEYUP || msg == WM_LBUTTONUP ||
+                msg == WM_RBUTTONUP || msg == WM_MBUTTONUP || msg == WM_XBUTTONUP;
+            if (!release_msg) {
+                return 0; /* capture press input so the game does not react */
+            }
         }
     }
     return CallWindowProcW(g_app.old_wndproc, hwnd, msg, wparam, lparam);
@@ -713,11 +869,197 @@ void auto_start_tick()
 /* Hotkey callback                                                           */
 /* ------------------------------------------------------------------------- */
 
+/* Count zombies whose projected box intersects the screen; optionally return
+ * the first on-screen zombie index (for the status line / diagnostics). */
+int zombies_on_screen(const WorldState &ws, int *first_index)
+{
+    if (first_index != nullptr) {
+        *first_index = -1;
+    }
+    if (!ws.valid) {
+        return 0;
+    }
+    const float sw = (float)ws.screen_w;
+    const float sh = (float)ws.screen_h;
+    int count = 0;
+    for (const ZombieInfo &z : ws.zombies) {
+        float fx = 0.0f, fy = 0.0f, hx = 0.0f, hy = 0.0f;
+        if (!project_to_screen(ws, z.feet, fx, fy) ||
+            !project_to_screen(ws, z.head, hx, hy)) {
+            continue;
+        }
+        const float left = fx < hx ? fx : hx;
+        const float right = fx > hx ? fx : hx;
+        const float top = fy < hy ? fy : hy;
+        const float bottom = fy > hy ? fy : hy;
+        if (right < 0.0f || left > sw || bottom < 0.0f || top > sh) {
+            continue;
+        }
+        if (count == 0 && first_index != nullptr) {
+            *first_index = z.index;
+        }
+        count++;
+    }
+    return count;
+}
+
+void log_world_snapshot_impl()
+{
+    const WorldState &ws = g_app.world.state();
+    ZM_LOG_INFO("DRAWWORLD eye=%.1f,%.1f,%.1f yaw=%.2f pitch=%.2f valid=%d zombies=%d",
+                ws.eye.x, ws.eye.y, ws.eye.z, ws.view_yaw, ws.view_pitch, ws.valid ? 1 : 0,
+                (int)ws.zombies.size());
+    for (const ZombieInfo &z : ws.zombies) {
+        ZM_LOG_INFO("DRAWZOMBIE idx=%d feet=%.1f,%.1f,%.1f head=%.1f,%.1f,%.1f hp=%d dist=%.1f",
+                    z.index, z.feet.x, z.feet.y, z.feet.z, z.head.x, z.head.y, z.head.z,
+                    z.health, z.distance);
+    }
+}
+
+std::string diag_state_path(const std::string &bmp_path)
+{
+    std::string p = bmp_path;
+    if (p.size() >= 4 && p.compare(p.size() - 4, 4, ".bmp") == 0) {
+        p.erase(p.size() - 4);
+    }
+    p += "_state.txt";
+    return p;
+}
+
+/*
+ * Companion state dump next to every screenshot. This is what makes visual
+ * debugging reliable: the image and the numeric ground truth (config, dvar
+ * read-backs, chams learning, world/zombie snapshot, aimbot status) come from
+ * the same frame.
+ */
+void write_diag_state(const std::string &bmp_path)
+{
+    const std::string path = diag_state_path(bmp_path);
+    FILE *f = fopen(path.c_str(), "w");
+    if (f == nullptr) {
+        ZM_LOG_WARN("Diag state could not be written: %s", path.c_str());
+        return;
+    }
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    const WorldState &ws = g_app.world.state();
+    int first_on_screen = -1;
+    const int on_screen = zombies_on_screen(ws, &first_on_screen);
+
+    fprintf(f, "version=%s\n", ZM_VERSION);
+    fprintf(f, "time=%04d-%02d-%02d %02d:%02d:%02d.%03d\n", st.wYear, st.wMonth,
+            st.wDay, st.wHour, st.wMinute, st.wSecond, (int)st.wMilliseconds);
+    fprintf(f, "screenshot=%s\n", bmp_path.c_str());
+    fprintf(f, "menu=%s\n", g_app.show_menu ? "open" : "closed");
+    fprintf(f, "config: chams=%d color=%d through_walls=%d | esp=%d boxes=%d names=%d "
+               "health=%d bars=%d | aimbot=%d ads_only=%d triggerbot=%d | "
+               "shoot_through_walls=%d | camera_fov=%.0f tp=%d range=%.0f | "
+               "speed=%.2f super_jump=%d jump_mult=%.2f | zombie_hp_mult=%.2f "
+               "zombie_dmg_mult=%.2f\n",
+            g_app.cfg.chams_enabled ? 1 : 0, g_app.cfg.chams_color,
+            g_app.cfg.chams_through_walls ? 1 : 0, g_app.cfg.esp_enabled ? 1 : 0,
+            g_app.cfg.esp_boxes ? 1 : 0, g_app.cfg.esp_names ? 1 : 0,
+            g_app.cfg.esp_health ? 1 : 0, g_app.cfg.esp_health_bars ? 1 : 0,
+            g_app.cfg.aimbot_enabled ? 1 : 0, g_app.cfg.aimbot_ads_only ? 1 : 0,
+            g_app.cfg.triggerbot_enabled ? 1 : 0,
+            g_app.cfg.shoot_through_walls ? 1 : 0, g_app.cfg.camera_fov,
+            g_app.cfg.camera_third_person ? 1 : 0, g_app.cfg.camera_third_person_range,
+            g_app.cfg.player_speed_mult, g_app.cfg.player_super_jump ? 1 : 0,
+            g_app.cfg.player_jump_mult, g_app.cfg.zombie_health_multiplier,
+            g_app.cfg.zombie_damage_multiplier);
+    fprintf(f, "chams: enabled=%d learned=%d tex=", chams::enabled() ? 1 : 0,
+            chams::learned_count());
+    for (int i = 0; i < chams::learned_count(); ++i) {
+        fprintf(f, "%s%p", i == 0 ? "" : ",", chams::learned_texture(i));
+    }
+    fprintf(f, "\n");
+    {
+        char cand[640];
+        chams::describe_candidates(cand, sizeof(cand));
+        fprintf(f, "chams_candidates: gameplay=%d %s\n", chams::gameplay() ? 1 : 0, cand);
+    }
+    const std::string dvars = g_app.bridge.tunables().live_values();
+    fprintf(f, "dvars: %s\n", dvars.c_str());
+    if (g_app.cheats) {
+        fprintf(f, "aimbot: %s\n", g_app.aimbot.status_text());
+    }
+    {
+        XINPUT_STATE xs;
+        memset(&xs, 0, sizeof(xs));
+        const DWORD xi_res = XInputGetState(0, &xs);
+        HWND fg = GetForegroundWindow();
+        DWORD fg_pid = 0;
+        if (fg != nullptr) {
+            GetWindowThreadProcessId(fg, &fg_pid);
+        }
+        fprintf(f, "input: rmb_msg=%d v_msg=%d rmb_async=%d v_async=%d "
+                   "xinput=%d lt=%d foreground=%s\n",
+                g_app.rmb_down ? 1 : 0, g_app.v_down ? 1 : 0,
+                (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 ? 1 : 0,
+                (GetAsyncKeyState('V') & 0x8000) != 0 ? 1 : 0,
+                xi_res == ERROR_SUCCESS ? 1 : 0,
+                xi_res == ERROR_SUCCESS ? (int)xs.Gamepad.bLeftTrigger : -1,
+                fg_pid == GetCurrentProcessId() ? "game" : "other");
+    }
+    fprintf(f, "world: valid=%d screen=%dx%d view_yaw=%.1f view_pitch=%.1f fov_x=%.3f "
+               "fov_y=%.3f eye=%.1f,%.1f,%.1f zombies=%d on_screen=%d\n",
+            ws.valid ? 1 : 0, ws.screen_w, ws.screen_h, ws.view_yaw, ws.view_pitch,
+            ws.fov_x, ws.fov_y, ws.eye.x, ws.eye.y, ws.eye.z,
+            (int)ws.zombies.size(), on_screen);
+    const float sw = (float)ws.screen_w;
+    const float sh = (float)ws.screen_h;
+    for (const ZombieInfo &z : ws.zombies) {
+        float fx = 0.0f, fy = 0.0f, hx = 0.0f, hy = 0.0f;
+        bool on = false;
+        if (ws.valid && project_to_screen(ws, z.feet, fx, fy) &&
+            project_to_screen(ws, z.head, hx, hy)) {
+            const float left = fx < hx ? fx : hx;
+            const float right = fx > hx ? fx : hx;
+            const float top = fy < hy ? fy : hy;
+            const float bottom = fy > hy ? fy : hy;
+            on = !(right < 0.0f || left > sw || bottom < 0.0f || top > sh);
+            fprintf(f, "zombie idx=%d hp=%d/%d dist=%.0f pos=%.1f,%.1f,%.1f "
+                       "screen=%.0f,%.0f,%.0f,%.0f on_screen=%d\n",
+                    z.index, z.health, z.max_health, z.distance, z.feet.x, z.feet.y,
+                    z.feet.z, left, top, right, bottom, on ? 1 : 0);
+        } else {
+            fprintf(f, "zombie idx=%d hp=%d/%d dist=%.0f pos=%.1f,%.1f,%.1f "
+                       "screen=off on_screen=0\n",
+                    z.index, z.health, z.max_health, z.distance, z.feet.x, z.feet.y,
+                    z.feet.z);
+        }
+    }
+    fprintf(f, "trace (newest first: dt_ms yaw pitch rmb_msg aim_active target fg zombies):\n");
+    {
+        const int n = g_app.trace_pos < AppState::kTraceLen ? g_app.trace_pos : AppState::kTraceLen;
+        const DWORD newest = g_app.trace_pos > 0
+                                 ? g_app.trace[(g_app.trace_pos - 1) % AppState::kTraceLen].ms
+                                 : 0;
+        for (int k = 0; k < n && k < 60; ++k) {
+            int idx = g_app.trace_pos - 1 - k;
+            idx %= AppState::kTraceLen;
+            if (idx < 0) {
+                idx += AppState::kTraceLen;
+            }
+            const AppState::FrameTrace &t = g_app.trace[idx];
+            fprintf(f, "trace %ld yaw=%.1f pitch=%.1f rmb=%d aim=%d target=%d fg=%d z=%d\n",
+                    (long)(newest - t.ms), t.yaw, t.pitch, (int)t.rmb, (int)t.aim,
+                    (int)t.target, (int)t.fg, (int)t.zombies);
+        }
+    }
+    fclose(f);
+    ZM_LOG_INFO("Diag state saved: %s", path.c_str());
+}
+
 void on_hotkey(ZmActionId id)
 {
     if (id == ZM_ACTION_TOGGLE_MENU) {
         g_app.show_menu = !g_app.show_menu;
         ZM_LOG_INFO("Mod menu %s", g_app.show_menu ? "opened" : "closed");
+        return;
+    }
+    if (id == ZM_ACTION_SCREENSHOT) {
+        g_app.screenshot_requested = true;
         return;
     }
     if (g_app.show_menu && ImGui::GetCurrentContext() != nullptr &&
@@ -734,11 +1076,119 @@ void on_hotkey(ZmActionId id)
     }
 }
 
+/*
+ * Save the current back buffer (game + overlay) as an uncompressed 32-bit BMP
+ * into <log dir>/../screenshots/. Driven by the Screenshot hotkey
+ * (PrintScreen by default) and executed on the render thread inside Present,
+ * so it captures exactly what is about to be presented.
+ */
+bool save_backbuffer_screenshot(IDirect3DDevice9 *device, std::string *out_path)
+{
+    if (device == nullptr) {
+        return false;
+    }
+    IDirect3DSurface9 *rt = nullptr;
+    if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &rt)) || rt == nullptr) {
+        ZM_LOG_WARN("Screenshot: GetBackBuffer failed");
+        return false;
+    }
+    D3DSURFACE_DESC sd;
+    if (FAILED(rt->GetDesc(&sd))) {
+        rt->Release();
+        return false;
+    }
+    if (sd.Format != D3DFMT_A8R8G8B8 && sd.Format != D3DFMT_X8R8G8B8) {
+        ZM_LOG_WARN("Screenshot: unsupported back buffer format %d", (int)sd.Format);
+        rt->Release();
+        return false;
+    }
+    IDirect3DSurface9 *sys = nullptr;
+    if (FAILED(device->CreateOffscreenPlainSurface(sd.Width, sd.Height, sd.Format,
+                                                    D3DPOOL_SYSTEMMEM, &sys, nullptr)) ||
+        sys == nullptr) {
+        ZM_LOG_WARN("Screenshot: CreateOffscreenPlainSurface failed");
+        rt->Release();
+        return false;
+    }
+    bool ok = false;
+    if (SUCCEEDED(device->GetRenderTargetData(rt, sys))) {
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
+            std::string log_path = zm_log::path();
+            size_t slash = log_path.find_last_of("\\/");
+            std::string log_dir = slash == std::string::npos ? std::string(".")
+                                                             : log_path.substr(0, slash);
+            std::string shot_dir = log_dir + "\\..\\screenshots";
+            CreateDirectoryA(shot_dir.c_str(), nullptr);
+            SYSTEMTIME st;
+            GetLocalTime(&st);
+            char name[96];
+            snprintf(name, sizeof(name), "shot_%04d%02d%02d_%02d%02d%02d_%03d.bmp",
+                     st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+                     st.wMilliseconds);
+            std::string full = shot_dir + "\\" + name;
+            FILE *fp = fopen(full.c_str(), "wb");
+            if (fp != nullptr) {
+                BITMAPFILEHEADER bf;
+                memset(&bf, 0, sizeof(bf));
+                bf.bfType = 0x4D42;
+                bf.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+                bf.bfSize = bf.bfOffBits + (DWORD)(sd.Width * sd.Height * 4);
+                BITMAPINFOHEADER bi;
+                memset(&bi, 0, sizeof(bi));
+                bi.biSize = sizeof(BITMAPINFOHEADER);
+                bi.biWidth = (LONG)sd.Width;
+                bi.biHeight = (LONG)sd.Height; /* bottom-up rows */
+                bi.biPlanes = 1;
+                bi.biBitCount = 32;
+                bi.biCompression = BI_RGB;
+                bi.biSizeImage = sd.Width * sd.Height * 4;
+                fwrite(&bf, 1, sizeof(bf), fp);
+                fwrite(&bi, 1, sizeof(bi), fp);
+                bool write_ok = true;
+                for (int y = (int)sd.Height - 1; y >= 0; --y) {
+                    const unsigned char *row = static_cast<const unsigned char *>(lr.pBits) +
+                                               (size_t)y * (size_t)lr.Pitch;
+                    if (fwrite(row, 1, (size_t)sd.Width * 4, fp) != (size_t)sd.Width * 4) {
+                        write_ok = false;
+                        break;
+                    }
+                }
+                fclose(fp);
+                ok = write_ok;
+                if (ok && out_path != nullptr) {
+                    *out_path = full;
+                }
+            }
+            sys->UnlockRect();
+        }
+    }
+    sys->Release();
+    rt->Release();
+    return ok;
+}
+
 } /* namespace */
 
 const FontSet &fonts()
 {
     return g_fonts;
+}
+
+void log_world_for_drawlog()
+{
+    log_world_snapshot_impl();
+}
+
+void debug_counts(int *alive, int *on_screen)
+{
+    const WorldState &ws = g_app.world.state();
+    if (alive != nullptr) {
+        *alive = (int)ws.zombies.size();
+    }
+    if (on_screen != nullptr) {
+        *on_screen = ws.valid ? zombies_on_screen(ws, nullptr) : 0;
+    }
 }
 
 void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
@@ -790,11 +1240,42 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         g_app.prev_toggle_gesture = gesture;
     }
 
+    /* Chams state is consumed by the D3D9 DrawIndexedPrimitive hook. Learning
+     * only runs during live gameplay with zombies present and the menu closed,
+     * so frontend / loading / pause screens cannot teach it prop textures. */
+    chams::configure(g_app.cfg.chams_enabled, g_app.cfg.chams_color,
+                     g_app.cfg.chams_through_walls);
+    {
+        const WorldState &ws_chams = g_app.world.state();
+        chams::set_gameplay(ws_chams.valid && !ws_chams.zombies.empty() && !g_app.show_menu);
+    }
+
     /* Refresh the live camera/entity snapshot and run aim assist every frame,
      * even while the lobby is closed. The aimbot only writes the shared aim
      * override while active; it is cleared while the menu is open. */
     g_app.world.update();
-    g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu);
+    g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu, g_app.rmb_down);
+
+    /* Per-frame input/camera trace for diagnostics (also useful when the user
+     * reports flicker between snapshots). */
+    {
+        const WorldState &ws_t = g_app.world.state();
+        HWND fg_t = GetForegroundWindow();
+        DWORD fg_pid_t = 0;
+        if (fg_t != nullptr) {
+            GetWindowThreadProcessId(fg_t, &fg_pid_t);
+        }
+        AppState::FrameTrace &t = g_app.trace[g_app.trace_pos % AppState::kTraceLen];
+        g_app.trace_pos++;
+        t.ms = GetTickCount();
+        t.yaw = ws_t.view_yaw;
+        t.pitch = ws_t.view_pitch;
+        t.rmb = g_app.rmb_down ? 1 : 0;
+        t.aim = g_app.aimbot.active() ? 1 : 0;
+        t.target = (unsigned char)(g_app.aimbot.target_index() & 0xFF);
+        t.fg = (fg_pid_t == GetCurrentProcessId()) ? 1 : 0;
+        t.zombies = (unsigned char)(ws_t.zombies.size() > 255 ? 255 : ws_t.zombies.size());
+    }
 
     /* Keep the ammo override in sync with the Weapons menu / config, pin
      * frozen zombies every frame while Freeze Zombies is enabled, and apply
@@ -817,6 +1298,10 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     tunables.fov = g_app.cfg.camera_fov;
     tunables.third_person = g_app.cfg.camera_third_person;
     tunables.third_person_range = g_app.cfg.camera_third_person_range;
+    /* Shoot Through Walls: dvar writes alone do not make bullets pass walls
+     * (tested live with the dvar max and multiple weapons: still blocked), so
+     * the feature is forced off until a real implementation exists. */
+    tunables.shoot_through_walls = false;
     g_app.bridge.apply_dvar_tunables(tunables);
     g_app.bridge.jump_boost().apply(g_app.cfg.player_super_jump ? g_app.cfg.player_jump_mult
                                                                 : 1.0);
@@ -873,12 +1358,16 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
             }
         }
     }
-    if (g_app.show_menu || esp_visible || badges_visible) {
+    const bool guide_on = guide_panel_active();
+    if (g_app.show_menu || esp_visible || badges_visible || guide_on) {
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         if (esp_visible) {
             g_app.esp.draw(world_state, g_app.cfg);
+        }
+        if (guide_on) {
+            draw_guide_panel();
         }
         if (badges_visible) {
             draw_perk_badges();
@@ -893,6 +1382,27 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         if (!logged_first_frame && g_app.show_menu) {
             logged_first_frame = true;
             ZM_LOG_INFO("First overlay frame rendered successfully");
+        }
+    }
+    /* Auto-capture mode (guide_autoshot_ms > 0): save a screenshot + state
+     * bundle every N ms while a live world snapshot exists (capped per run). */
+    if (g_app.cfg.guide_autoshot_ms >= 250 && g_app.world.state().valid &&
+        !g_app.screenshot_requested && g_app.autoshot_count < 60) {
+        const DWORD now_ms = GetTickCount();
+        if (now_ms - g_app.autoshot_last_ms >= (DWORD)g_app.cfg.guide_autoshot_ms) {
+            g_app.autoshot_last_ms = now_ms;
+            g_app.autoshot_count++;
+            g_app.screenshot_requested = true;
+        }
+    }
+    if (g_app.screenshot_requested) {
+        g_app.screenshot_requested = false;
+        std::string shot_path;
+        if (save_backbuffer_screenshot(device, &shot_path)) {
+            ZM_LOG_INFO("Screenshot saved: %s", shot_path.c_str());
+            write_diag_state(shot_path);
+        } else {
+            ZM_LOG_WARN("Screenshot failed");
         }
     }
 }

@@ -817,6 +817,8 @@ ActionResult Cheats::execute_hotkey(ZmActionId id)
         return toggle_freeze_zombies();
     case ZM_ACTION_QUICK_RESTART:
         return quick_restart();
+    case ZM_ACTION_SCREENSHOT:
+        return { true, "Screenshot requested" };
     case ZM_ACTION_TOGGLE_MENU:
     default:
         return { true, "" };

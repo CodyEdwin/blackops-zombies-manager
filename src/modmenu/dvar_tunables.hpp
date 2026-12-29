@@ -38,6 +38,8 @@
  *   - anim_disableWeaponSway   (No Weapon Sway toggle)
  *   - cg_fov                   (Field of view slider 55..120, engine default 65)
  *   - cg_thirdPerson / cg_thirdPersonRange (Third-person toggle + range 60..300)
+ *   - penetrationCount / _allies / _axis (Shoot Through Walls toggle, raised
+ *     from base 0..2 to the registered max 5 while enabled)
  *   - r_fog                    (Disable Fog toggle)
  *
  * Each frame the live value is compared with the requested target and only
@@ -49,11 +51,14 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string>
 
 /* Desired values for every dvar-backed mod-menu option. The overlay fills this
  * from ZMConfig every frame; DvarTunables writes only values that differ from
  * the captured engine base so toggles cleanly restore the original setting. */
 struct DvarTunableState {
+    /* [weapons] */
+    bool shoot_through_walls = false; /* boost bullet penetration dvars */
     /* [player] movement / weapon */
     bool no_fall_damage = false;
     bool infinite_sprint = false;
@@ -77,11 +82,27 @@ public:
     /* True once every tunable dvar has been located and validated. */
     bool ready() const { return resolved_.load(std::memory_order_acquire); }
 
+    /* Kick off the background resolver now (called at overlay init so dvars
+     * are already resolved before the player toggles anything mid-match). */
+    void start_resolving();
+
+    /* Pause the resolver's memory scan for `ms` milliseconds. Called right
+     * before map/restart console commands: scanning the heap from a worker
+     * thread while the engine tears down and rebuilds the level can freeze
+     * the game, so the resolver backs off until the load has finished. */
+    void pause_scan(unsigned long ms);
+
     /* Player movement speed multiplier (1.0x .. 3.0x, applied to g_speed). */
     void set_speed_multiplier(double mult);
 
     /* Per-frame tunables; pass defaults to restore the captured base values. */
     void apply(const DvarTunableState &state);
+
+    /* Read-only diagnostics for the snapshot/status overlay: every resolved
+     * dvar with its live value, and one integer dvar by name (-9999 if
+     * unresolved/unknown). */
+    std::string live_values() const;
+    int live_int(const char *name) const;
 
 private:
     enum Slot {
@@ -100,6 +121,9 @@ private:
         kCgFov,
         kThirdPerson,
         kThirdPersonRange,
+        kPenCount,
+        kPenCountAllies,
+        kPenCountAxis,
         kRFog,
         kSlotCount,
     };

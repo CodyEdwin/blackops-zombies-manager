@@ -59,6 +59,11 @@ typedef struct ZmConfig {
     gboolean esp_fullbright;
     gboolean esp_nofog;
 
+    /* [chams] model recolour via the D3D9 draw hook. */
+    gboolean chams_enabled;
+    int      chams_color;         /* palette index 0 .. 7 */
+    gboolean chams_through_walls;
+
     /* [player] movement / weapon tunables. */
     double   player_speed_mult;      /* 1.0 .. 3.0 */
     gboolean player_no_fall_damage;
@@ -81,10 +86,18 @@ typedef struct ZmConfig {
     /* [weapons] unlimited ammo hook + magazine size override. */
     gboolean unlimited_ammo;
     int      magazine_size;       /* 20 .. 999 rounds */
+    gboolean shoot_through_walls; /* raise bullet penetration dvars */
 
     /* [zombies] multipliers (overlay per-frame). */
     double   zombie_health_multiplier; /* 1.0 .. 10.0 */
     double   zombie_damage_multiplier; /* 1.0 .. 100.0 */
+
+    /* [guide] in-game instruction/test checklist panel (top-left overlay). */
+    gboolean guide_enabled;
+    char    *guide_title;         /* short heading */
+    char    *guide_text;          /* steps separated by '|' */
+    gboolean guide_status;        /* show live STATUS line in the panel */
+    int      guide_autoshot_ms;   /* >0: auto screenshot+state every N ms */
 
     /* [hotkeys], one string per ZmActionId. Never NULL. */
     char    *hotkeys[ZM_ACTION_COUNT];

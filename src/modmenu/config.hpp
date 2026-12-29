@@ -24,6 +24,13 @@ struct ZMConfig {
     std::string theme = "reddot";
     bool        console_enabled = true;
 
+    /* [guide] in-game instruction checklist panel (read only for the overlay). */
+    bool        guide_enabled = false;
+    std::string guide_title;
+    std::string guide_text; /* steps separated by '|' */
+    bool        guide_status = false;   /* show live STATUS line in the panel */
+    int         guide_autoshot_ms = 0;  /* >0: auto screenshot+state every N ms */
+
     /* [aimbot] (edited in the in-game Aimbot tab, persisted by the overlay). */
     bool        aimbot_enabled = false;
     bool        aimbot_ads_only = true;  /* only track while aiming down sights */
@@ -55,6 +62,11 @@ struct ZMConfig {
     bool        esp_fullbright = false;
     bool        esp_nofog = false;
 
+    /* [chams] model recolour via the D3D9 DrawIndexedPrimitive hook. */
+    bool        chams_enabled = false;
+    int         chams_color = 0;          /* palette index 0..7 */
+    bool        chams_through_walls = true;
+
     /* [player] movement / weapon tunables. */
     double      player_speed_mult = 1.0;    /* 1.0 .. 3.0 (g_speed multiplier) */
     bool        player_no_fall_damage = false;
@@ -78,6 +90,7 @@ struct ZMConfig {
      * Edition ammo clamp hook). */
     bool        unlimited_ammo = false;
     int         magazine_size = 420; /* rounds written after each shot; 20..999 */
+    bool        shoot_through_walls = false; /* raise penetration dvars */
 
     /* [zombies] health / damage multipliers (per-frame, persisted). */
     double      zombie_health_multiplier = 1.0; /* 1.0 .. 10.0 */
@@ -105,6 +118,8 @@ bool config_save_zombies(const ZMConfig &cfg);
 bool config_save_player(const ZMConfig &cfg);
 /* Persist [camera] (FOV + third-person camera). */
 bool config_save_camera(const ZMConfig &cfg);
+/* Persist [chams] (model recolour settings). */
+bool config_save_chams(const ZMConfig &cfg);
 
 /* Utility exposed for tests and callers: trim ASCII whitespace. */
 std::string zm_trim(const std::string &text);

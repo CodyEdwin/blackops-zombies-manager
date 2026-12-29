@@ -90,10 +90,20 @@ double now_seconds()
 
 } /* namespace */
 
-bool Aimbot::ads_held()
+bool Aimbot::ads_held(bool rmb_down)
 {
-    /* Keyboard/mouse: right mouse button = aim down sights. */
-    if ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) {
+    /* Ignore input when another application owns the foreground window. */
+    HWND fg = GetForegroundWindow();
+    if (fg != nullptr) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(fg, &pid);
+        if (pid != GetCurrentProcessId()) {
+            return false;
+        }
+    }
+    /* Keyboard/mouse: right mouse button tracked via window messages
+     * (WM_RBUTTONDOWN / WM_RBUTTONUP) instead of GetAsyncKeyState). */
+    if (rmb_down) {
         return true;
     }
     /* Controller: left trigger (BO1 default ADS binding). */
@@ -215,7 +225,8 @@ void Aimbot::clear_override(const char *reason)
     std::snprintf(status_, sizeof(status_), "%s", reason);
 }
 
-void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open)
+void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open,
+                    bool rmb_down)
 {
     const double now = now_seconds();
     double dt = last_time_ > 0.0 ? now - last_time_ : (1.0 / 60.0);
@@ -243,7 +254,7 @@ void Aimbot::update(const WorldState &world, const ZMConfig &cfg, bool menu_open
         clear_override("Waiting for an active match");
         return;
     }
-    if (cfg.aimbot_ads_only && !ads_held()) {
+    if (cfg.aimbot_ads_only && !ads_held(rmb_down)) {
         clear_override("Hold ADS to aim (LT / right mouse)");
         return;
     }

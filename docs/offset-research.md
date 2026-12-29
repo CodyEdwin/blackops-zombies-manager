@@ -243,7 +243,63 @@ above the captured baseline; at that point clearing stops.
 - **Triggerbot burst control (v0.5.0):** `triggerbot_burst` (1–10) and
   `triggerbot_burst_gap_ms` (40–500). Verified live with always-on aimbot:
   burst=1 fired 24 `+attack` taps in 5 s; burst=3 gap 400 ms fired 12 in 5 s.
+- **Shoot Through Walls (v0.6.0, does not work):** `penetrationCount`,
+  `penetrationCount_allies`, `penetrationCount_axis` (bases 2/0/0, written
+  to the registered max 5 and read back live) have no effect — live testing
+  with multiple weapons showed bullets still stop at walls (only the first
+  few zombies in line of sight die). `sv_SuperPenetrate` /
+  `bullet_penetrationEnabled` are registered in the exe dvar table, but the
+  dvar pointers they store (globals `0x247fed4` / `0x1c01848`) are never
+  referenced by code, so setting them cannot work in this build. Bullet
+  penetration is decided inside the engine function at `0x7d3cd0`
+  (reads `penetrationCount` at `0x2899d0c` → value at `+0x18`, team dvar
+  `0x2866fb0`/`0x2866fb8`, then traces with `0x7d38b0`/`0x42d560` and
+  `0x7d3570`). The toggle was removed from the Weapons tab and the feature
+  forced off; a working implementation needs a hook of `0x7d3cd0` / its
+  trace helpers or a damage bridge that applies weapon damage to a zombie
+  under the crosshair while firing.
+- **Chams research (v0.6.0, unresolved — feature ships disabled):**
+  - D3D9 device vtable indices confirmed in Wine `d3d9.h`: 81 DrawPrimitive,
+    82 DrawIndexedPrimitive, 83 DrawPrimitiveUP, 84 DrawIndexedPrimitiveUP,
+    94 SetVertexShaderConstantF. Per-frame draw statistics (DRAWSTATS):
+    DrawPrimitive 0, DrawPrimitiveUP ~4/frame (prims=1, stride=12: HUD lines),
+    DrawIndexedPrimitive 500–1800/frame (includes ImGui's own calls),
+    DrawIndexedPrimitiveUP 0. All 3D geometry (world, props, gun, zombies)
+    goes through DrawIndexedPrimitive with stride 32 or 44.
+  - A full two-frame draw capture with all 96 VS constant registers per draw
+    (`DRAWLOG` + `DRAWCONST` + `DRAWZOMBIE`/`DRAWWORLD` lines) was analysed
+    against the entity snapshot. Non-world objects (props, gun, lamps) set
+    `c4..c7` to a rotation+translation where the translation is
+    `model_origin - eye` in world axes (floor objects show w z = −62.6 for
+    floor z=80, eye z=142.6), sometimes only some rows are re-sent (c4/c5).
+  - No draw in the captured frames had a `c4..c7` translation matching the
+    visible zombies' positions (`feet - eye`), and no draw set more than 16
+    VS constants (so no bone-matrix upload per draw was observed). Zombies
+    therefore are not drawn like props: their per-draw transform is not in
+    `c4..c7` (or is applied by a different shader path). Draw-count census
+    with zombies on screen showed no model-space stride-32 texture other than
+    the gun (1842/1764 mesh), hands (1659/1552, 761/788, …), small 4/2
+    particle quads and prop batches — so the old "≥60 small draws" chams
+    heuristic only ever learns props.
+  - Probe results (research env `ZOMBIES_MANAGER_CHAMS_PROBE[_FILE]`):
+    signature 1842/1764 verts/prims (`sig1842`) = **first-person gun model**
+    (good candidate for a future weapon chams); 377ee718-like = glove/hand
+    texture; carpet strips = ~180 small draws; rope stanchions 30a38238;
+    sconces 30e5bda0/2ff12de8.
+  - Next approach: identify zombie draws by matching per-draw VS constants
+    (including the register sets used by the character shader, to be found via
+    a capture taken when a zombie is guaranteed on-screen) or by hooking the
+    engine's model draw path, or by texture whitelist learned once and keyed
+    by texture dimensions/content hash. The research env switches are
+    documented in `CHANGELOG.md` and are off by default (note: `DRAWCONST`
+    captures are very slow and can freeze the game afterwards — research
+    only).
+- **Guide panel / diagnostics / tunable safety (v0.6.0):** in-game guide
+  panel (`[guide]`), one-key BMP + `_state.txt` snapshot on `-` with per-frame
+  trace, live `STATUS` line, dvar read-backs, and dvar resolver scan pausing
+  around map/restart commands (`DvarTunables::pause_scan`, 120 s window;
+  fixes a map-load freeze when `g_speed` was missing on the first scan).
 - **Still not implemented (see `docs/feature-plan.md`):** arbitrary round
-  number writes, power-up entity spawning, stop-spawning, chams, skeleton ESP,
-  world/item ESP, raycast visibility, silent aim, rapid fire / spread hooks,
-  script HUD perk icons, solo Quick Revive lives.
+  number writes, power-up entity spawning, stop-spawning, working chams,
+  skeleton ESP, world/item ESP, raycast visibility, silent aim, rapid fire /
+  spread hooks, script HUD perk icons, solo Quick Revive lives.

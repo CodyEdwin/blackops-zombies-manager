@@ -29,7 +29,7 @@ applicable/not feasible in solo offline.
 | Weapons / pickups / objectives ESP | **[research]** | Requires identifying non-actor entities by classname/model (entity list currently filters ET_ACTOR only). Plan: read entity model/classname pointers, then draw ET_ITEM / script_model power-ups and parts. |
 | Grenade trajectory prediction | **[research]** | Needs grenade entity type + velocity (+ gravity dvar) and a world-to-screen polyline; defer until non-actor entity identification works. |
 | Skeleton ESP | **[research]** | Needs per-actor bone matrices/tag positions from the animation/AI structures; not mapped. |
-| Chams (material/depth recolour) | **[research]** | Requires a D3D9 `DrawIndexedPrimitives` / shader override (or depth-stencil pass) to recolour zombie draws; current overlay only hooks Present. Plan: detour the D3D9 draw call, swap pixel shader/constant for actor draws, two colours (visible vs occluded) via depth test. |
+| Chams (material/depth recolour) | **[research]** | Experimental `chams` module + D3D9 `DrawIndexedPrimitive` hook exists (ESP tab: Chams ON/OFF, color, through walls; `[chams]` config), shipped **off by default**. The runtime heuristic (count stride-32 model-space draws per texture) still picks prop textures (carpet strips, railings, sconces, rope posts) instead of zombies — zombies are not identifiable by draw count. Research data and the next approach (per-draw model matrix / vertex-space matching) are in `docs/offset-research.md`. |
 
 ## 2. Aimbot
 

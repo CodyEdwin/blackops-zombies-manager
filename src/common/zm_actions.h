@@ -17,7 +17,7 @@ extern "C" {
 
 /* Human-readable version shown by the manager (--version / About tab) and
  * written to the overlay log. Keep in sync with CHANGELOG.md. */
-#define ZM_VERSION "0.5.0"
+#define ZM_VERSION "0.6.0"
 
 /* Configuration file format version. Bump when defaults change in a
  * non-backwards-compatible way; parsers remain tolerant of missing keys. */
@@ -61,6 +61,7 @@ typedef enum ZmActionId {
     ZM_ACTION_TELEPORT_SAVED,
     ZM_ACTION_FREEZE_ZOMBIES,
     ZM_ACTION_QUICK_RESTART,
+    ZM_ACTION_SCREENSHOT,
     ZM_ACTION_COUNT
 } ZmActionId;
 
@@ -90,7 +91,8 @@ static const ZmHotkeyDefault ZM_HOTKEY_DEFAULTS[] = {
     { ZM_ACTION_SAVE_POSITION,  "save_position",     "F9",     "Save position",           "Store the current player coordinates" },
     { ZM_ACTION_TELEPORT_SAVED, "teleport_saved",    "F10",    "Teleport to saved",       "Return to the stored coordinates" },
     { ZM_ACTION_FREEZE_ZOMBIES, "freeze_zombies",    "F11",    "Freeze zombies",          "Toggle zombie movement / AI freeze" },
-    { ZM_ACTION_QUICK_RESTART,  "quick_restart",     "F12",    "Quick restart",           "Restart the current Zombies map" }
+    { ZM_ACTION_QUICK_RESTART,  "quick_restart",     "F12",    "Quick restart",           "Restart the current Zombies map" },
+    { ZM_ACTION_SCREENSHOT,     "screenshot",        "-",      "Screenshot",              "Save a BMP screenshot (with overlay) to the screenshots folder" }
 };
 
 #define ZM_HOTKEY_DEFAULT_COUNT \

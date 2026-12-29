@@ -100,7 +100,8 @@ MODMENU_SRCS := \
     src/modmenu/esp.cpp \
     src/modmenu/memory_cheats.cpp \
     src/modmenu/dvar_tunables.cpp \
-    src/modmenu/jump_boost.cpp
+    src/modmenu/jump_boost.cpp \
+    src/modmenu/chams.cpp
 MODMENU_OBJS := $(patsubst src/modmenu/%.cpp,$(OBJ)/modmenu/%.o,$(MODMENU_SRCS))
 MODMENU_RES_OBJ := $(OBJ)/modmenu/modmenu_res.o
 

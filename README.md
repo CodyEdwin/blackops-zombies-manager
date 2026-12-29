@@ -85,6 +85,23 @@ anti-cheat.
     and **Third Person Camera** toggle + distance slider 60–300
     (`cg_thirdPerson` / `cg_thirdPersonRange`, default 120) — both verified
     live and restored to engine defaults when reset.
+  - **Shoot Through Walls**: does not work — writing the engine penetration
+    dvars (`penetrationCount*` = 5) has no effect even with penetrating
+    weapons in live tests, so no toggle is shown (kept as research notes in
+    `docs/offset-research.md`).
+  - **In-game guide panel** (top-left, configurable `[guide]` section):
+    title, multi-line instructions, optional live `STATUS` line and optional
+    auto-snapshot interval. Hidden while the mod lobby is open.
+  - **One-key diagnostics snapshot** on `-` (screenshot hotkey): writes a
+    backbuffer BMP plus a same-frame `_state.txt` (config, live dvar
+    read-backs, aimbot status, input state, world/camera snapshot, per-zombie
+    HP/distance/position/screen box, and a ~3 s per-frame trace) to
+    `~/.local/state/blackops-zombies-manager/screenshots/`.
+  - **Experimental Chams** (ESP tab, disabled by default): `[chams]`
+    `chams_enabled`, `chams_color`, `chams_through_walls` with a D3D9
+    `DrawIndexedPrimitive` hook. Detection is still unreliable (can colour
+    world props such as carpet strips and railings) and it is shipped off by
+    default; see `docs/offset-research.md` for details and next steps.
   - Full feature catalogue with status per item: `docs/feature-plan.md`.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,
@@ -191,6 +208,25 @@ docs/            Architecture, original reader plan, cheats, offsets, build guid
 scripts/         install / test / package helpers (shell only)
 tests/           C unit tests for manager and mod-menu pure modules
 ```
+
+## Troubleshooting
+
+- **The gun aims down the sights by itself / keeps toggling when I click.**
+  Check the game's own controls: `Esc → Settings → Controls`. `ATTACK` must
+  be `LEFT MOUSE` and `ADS` must be `RIGHT MOUSE`; `TOGGLE ADS` should be
+  unbound (or at least not bound to `LEFT MOUSE`). If `TOGGLE ADS` is bound
+  to mouse 1, every click toggles ADS instead of firing. Use **Set Default
+  Controls** or rebind, then check `players/config.cfg`. The mod never edits
+  these bindings itself.
+- **Right mouse + V opens the mod lobby.** That is the intended ADS + knife
+  gesture; it pauses the game and resumes when the lobby closes. `+` toggles
+  the lobby as well.
+- **Game freezes during map load.** Use the latest build: the dvar resolver
+  pauses its memory scan around map/restart commands. The heavy
+  `ZOMBIES_MANAGER_DRAWLOG`/`DRAWCONST`/`CENSUS` research modes are not meant
+  for normal play.
+- **Screenshot hotkey does nothing.** Make sure the game window is focused
+  (the mod only receives key presses while the game is in the foreground).
 
 ## Status
 

@@ -49,11 +49,16 @@ public:
 
     /* Per-frame update (called from the overlay Present hook, even while the
      * lobby is closed). Writes the shared aim override when a target is
-     * locked; clears it otherwise. */
-    void update(const WorldState &world, const ZMConfig &cfg, bool menu_open);
+     * locked; clears it otherwise. rmb_down is the right-mouse state tracked
+     * from the game window's own messages (reliable under Wine, unlike
+     * GetAsyncKeyState which can go stale). */
+    void update(const WorldState &world, const ZMConfig &cfg, bool menu_open, bool rmb_down);
 
     /* Human-readable status for the Aimbot menu page. */
     const char *status_text() const { return status_; }
+    /* Diagnostic accessors. */
+    bool active() const { return g_zm_aim.active != 0; }
+    int target_index() const { return target_index_; }
 
 private:
     bool hook_ok_ = false;
@@ -68,7 +73,7 @@ private:
 
     bool install_hook();
     void clear_override(const char *reason);
-    static bool ads_held();
+    static bool ads_held(bool rmb_down);
 };
 
 #endif /* ZM_AIMBOT_HPP */

@@ -68,6 +68,11 @@ void zm_config_set_defaults(ZmConfig *cfg)
     replace_string(&cfg->wine_binary, ZM_DEFAULT_WINE_BINARY);
     replace_string(&cfg->last_map, ZM_DEFAULT_MAP_ID);
     replace_string(&cfg->theme, "reddot");
+    cfg->guide_enabled = FALSE;
+    replace_string(&cfg->guide_title, "");
+    replace_string(&cfg->guide_text, "");
+    cfg->guide_status = FALSE;
+    cfg->guide_autoshot_ms = 0;
 
     cfg->inject_overlay = TRUE;
     cfg->fullscreen = TRUE;
@@ -105,6 +110,9 @@ void zm_config_set_defaults(ZmConfig *cfg)
     cfg->esp_fov_circle = TRUE;
     cfg->esp_fullbright = FALSE;
     cfg->esp_nofog = FALSE;
+    cfg->chams_enabled = FALSE;
+    cfg->chams_color = 0;
+    cfg->chams_through_walls = TRUE;
 
     cfg->player_speed_mult = 1.0;
     cfg->player_no_fall_damage = FALSE;
@@ -125,6 +133,7 @@ void zm_config_set_defaults(ZmConfig *cfg)
 
     cfg->unlimited_ammo = FALSE;
     cfg->magazine_size = 420;
+    cfg->shoot_through_walls = FALSE;
 
     cfg->zombie_health_multiplier = 1.0;
     cfg->zombie_damage_multiplier = 1.0;
@@ -152,6 +161,8 @@ void zm_config_free(ZmConfig *cfg)
     g_free(cfg->wine_binary);
     g_free(cfg->last_map);
     g_free(cfg->theme);
+    g_free(cfg->guide_title);
+    g_free(cfg->guide_text);
     for (int i = 0; i < ZM_ACTION_COUNT; ++i) {
         g_free(cfg->hotkeys[i]);
     }
@@ -233,6 +244,20 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         cfg->enable_console = zm_config_parse_bool(value, cfg->enable_console);
     } else if (strcmp(key, "theme") == 0) {
         replace_string(&cfg->theme, value);
+    } else if (strcmp(key, "guide_enabled") == 0) {
+        cfg->guide_enabled = zm_config_parse_bool(value, cfg->guide_enabled);
+    } else if (strcmp(key, "guide_title") == 0) {
+        replace_string(&cfg->guide_title, value);
+    } else if (strcmp(key, "guide_text") == 0) {
+        replace_string(&cfg->guide_text, value);
+    } else if (strcmp(key, "guide_status") == 0) {
+        cfg->guide_status = zm_config_parse_bool(value, cfg->guide_status);
+    } else if (strcmp(key, "guide_autoshot_ms") == 0) {
+        double v = parse_double_fallback(value, cfg->guide_autoshot_ms);
+        int iv = (int)(v + 0.5);
+        if (iv < 0) iv = 0;
+        if (iv > 10000) iv = 10000;
+        cfg->guide_autoshot_ms = iv;
     } else if (strcmp(key, "overlay_scale") == 0) {
         double v = parse_double_fallback(value, cfg->overlay_scale);
         cfg->overlay_scale = CLAMP(v, 0.75, 1.75);
@@ -321,6 +346,16 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         cfg->esp_fullbright = zm_config_parse_bool(value, cfg->esp_fullbright);
     } else if (strcmp(key, "esp_nofog") == 0) {
         cfg->esp_nofog = zm_config_parse_bool(value, cfg->esp_nofog);
+    } else if (strcmp(key, "chams_enabled") == 0) {
+        cfg->chams_enabled = zm_config_parse_bool(value, cfg->chams_enabled);
+    } else if (strcmp(key, "chams_color") == 0) {
+        double v = parse_double_fallback(value, cfg->chams_color);
+        int iv = (int)(v + 0.5);
+        if (iv < 0) iv = 0;
+        if (iv > 7) iv = 7;
+        cfg->chams_color = iv;
+    } else if (strcmp(key, "chams_through_walls") == 0) {
+        cfg->chams_through_walls = zm_config_parse_bool(value, cfg->chams_through_walls);
     } else if (strcmp(key, "player_speed_mult") == 0) {
         double v = parse_double_fallback(value, cfg->player_speed_mult);
         cfg->player_speed_mult = CLAMP(v, 1.0, 3.0);
@@ -368,6 +403,8 @@ static void apply_general(ZmConfig *cfg, const char *key, const char *value)
         if (iv < 20) iv = 20;
         if (iv > 999) iv = 999;
         cfg->magazine_size = iv;
+    } else if (strcmp(key, "shoot_through_walls") == 0) {
+        cfg->shoot_through_walls = zm_config_parse_bool(value, cfg->shoot_through_walls);
     } else if (strcmp(key, "zombie_health_multiplier") == 0) {
         double v = parse_double_fallback(value, cfg->zombie_health_multiplier);
         cfg->zombie_health_multiplier = CLAMP(v, 1.0, 10.0);
@@ -424,7 +461,9 @@ gboolean zm_config_parse_string(ZmConfig *cfg, const char *text, GError **error)
                    g_ascii_strcasecmp(section, "weapons") == 0 ||
                    g_ascii_strcasecmp(section, "zombies") == 0 ||
                    g_ascii_strcasecmp(section, "player") == 0 ||
-                   g_ascii_strcasecmp(section, "camera") == 0) {
+                   g_ascii_strcasecmp(section, "camera") == 0 ||
+                   g_ascii_strcasecmp(section, "chams") == 0 ||
+                   g_ascii_strcasecmp(section, "guide") == 0) {
             /* Aimbot/ESP/weapons/zombies keys are prefixed and share the
              * generic key/value handler with the other overlay settings. */
             apply_general(cfg, key, value);
@@ -495,6 +534,20 @@ char *zm_config_to_string(const ZmConfig *cfg)
     g_string_append_printf(s, "esp_fullbright=%d\n", cfg->esp_fullbright ? 1 : 0);
     g_string_append_printf(s, "esp_nofog=%d\n\n", cfg->esp_nofog ? 1 : 0);
 
+    g_string_append(s, "[chams]\n");
+    g_string_append_printf(s, "chams_enabled=%d\n", cfg->chams_enabled ? 1 : 0);
+    g_string_append_printf(s, "chams_color=%d\n", cfg->chams_color);
+    g_string_append_printf(s, "chams_through_walls=%d\n\n", cfg->chams_through_walls ? 1 : 0);
+
+    g_string_append(s, "[guide]\n");
+    g_string_append_printf(s, "guide_enabled=%d\n", cfg->guide_enabled ? 1 : 0);
+    g_string_append_printf(s, "guide_title=%s\n",
+                           cfg->guide_title != NULL ? cfg->guide_title : "");
+    g_string_append_printf(s, "guide_text=%s\n",
+                           cfg->guide_text != NULL ? cfg->guide_text : "");
+    g_string_append_printf(s, "guide_status=%d\n", cfg->guide_status ? 1 : 0);
+    g_string_append_printf(s, "guide_autoshot_ms=%d\n\n", cfg->guide_autoshot_ms);
+
     g_string_append(s, "[player]\n");
     g_string_append_printf(s, "player_speed_mult=%.2f\n", cfg->player_speed_mult);
     g_string_append_printf(s, "player_no_fall_damage=%d\n", cfg->player_no_fall_damage ? 1 : 0);
@@ -518,7 +571,8 @@ char *zm_config_to_string(const ZmConfig *cfg)
 
     g_string_append(s, "[weapons]\n");
     g_string_append_printf(s, "unlimited_ammo=%d\n", cfg->unlimited_ammo ? 1 : 0);
-    g_string_append_printf(s, "magazine_size=%d\n\n", cfg->magazine_size);
+    g_string_append_printf(s, "magazine_size=%d\n", cfg->magazine_size);
+    g_string_append_printf(s, "shoot_through_walls=%d\n\n", cfg->shoot_through_walls ? 1 : 0);
 
     g_string_append(s, "[zombies]\n");
     g_string_append_printf(s, "zombie_health_multiplier=%.2f\n", cfg->zombie_health_multiplier);

@@ -85,6 +85,9 @@ void GameBridge::init(ZMConfig *cfg, HWND hwnd)
     }
     memory_.resolve();
     jump_boost_.attach(memory_.player_state_base());
+    /* Resolve all dvar tunables in the background from startup so a mid-match
+     * toggle never has to start the scanning thread with the game live. */
+    tunables_.start_resolving();
     ZM_LOG_INFO("GameBridge init: hwnd=%p console_enabled=%d profile_verified=%d",
                 (void *)hwnd_, cfg_ != nullptr && cfg_->console_enabled ? 1 : 0,
                 profile_.verified ? 1 : 0);
@@ -123,6 +126,13 @@ ActionResult GameBridge::execute_console(const std::string &command, bool ensure
     std::string line = command + "\n";
     cbuf_addtext_(0, line.c_str());
     ZM_LOG_INFO("Console bridge: submitted '%s' via Cbuf_AddText", command.c_str());
+
+    /* Level loads rebuild most of the engine heap. Keep the dvar resolver
+     * worker out of memory during the transition (see DvarTunables::pause_scan). */
+    if (command.rfind("map ", 0) == 0 || command.rfind("devmap ", 0) == 0 ||
+        command == "fast_restart" || command == "quick_restart" || command == "restart") {
+        tunables_.pause_scan(120000);
+    }
     return { true, "Console: " + command };
 }
 

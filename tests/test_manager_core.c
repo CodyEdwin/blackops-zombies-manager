@@ -147,6 +147,15 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpfloat_with_epsilon(cfg->player_strafe_speed_scale, 0.8, 0.001);
     g_assert_cmpint(cfg->triggerbot_burst, ==, 1);
     g_assert_cmpint(cfg->triggerbot_burst_gap_ms, ==, 90);
+    g_assert_false(cfg->chams_enabled);
+    g_assert_cmpint(cfg->chams_color, ==, 0);
+    g_assert_true(cfg->chams_through_walls);
+    g_assert_false(cfg->shoot_through_walls);
+    g_assert_false(cfg->guide_enabled);
+    g_assert_cmpstr(cfg->guide_title, ==, "");
+    g_assert_cmpstr(cfg->guide_text, ==, "");
+    g_assert_false(cfg->guide_status);
+    g_assert_cmpint(cfg->guide_autoshot_ms, ==, 0);
     g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 65.0, 0.001);
     g_assert_false(cfg->camera_third_person);
     g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 120.0, 0.001);
@@ -212,9 +221,20 @@ static void test_config_defaults_and_parse(void)
         "camera_fov=95.5\n"
         "camera_third_person=1\n"
         "camera_third_person_range=210\n"
+        "[chams]\n"
+        "chams_enabled=1\n"
+        "chams_color=4\n"
+        "chams_through_walls=0\n"
+        "[guide]\n"
+        "guide_enabled=1\n"
+        "guide_title=Test Chams\n"
+        "guide_text=Step one|Step two\n"
+        "guide_status=1\n"
+        "guide_autoshot_ms=750\n"
         "[weapons]\n"
         "unlimited_ammo=1\n"
         "magazine_size=123\n"
+        "shoot_through_walls=1\n"
         "[zombies]\n"
         "zombie_health_multiplier=3.50\n"
         "zombie_damage_multiplier=12.0\n"
@@ -280,6 +300,15 @@ static void test_config_defaults_and_parse(void)
     g_assert_cmpfloat_with_epsilon(cfg->camera_fov, 95.5, 0.001);
     g_assert_true(cfg->camera_third_person);
     g_assert_cmpfloat_with_epsilon(cfg->camera_third_person_range, 210.0, 0.001);
+    g_assert_true(cfg->chams_enabled);
+    g_assert_cmpint(cfg->chams_color, ==, 4);
+    g_assert_false(cfg->chams_through_walls);
+    g_assert_true(cfg->guide_enabled);
+    g_assert_cmpstr(cfg->guide_title, ==, "Test Chams");
+    g_assert_cmpstr(cfg->guide_text, ==, "Step one|Step two");
+    g_assert_true(cfg->guide_status);
+    g_assert_cmpint(cfg->guide_autoshot_ms, ==, 750);
+    g_assert_true(cfg->shoot_through_walls);
     g_assert_true(cfg->unlimited_ammo);
     g_assert_cmpint(cfg->magazine_size, ==, 123);
     g_assert_cmpfloat_with_epsilon(cfg->zombie_health_multiplier, 3.5, 0.001);
@@ -335,6 +364,17 @@ static void test_config_roundtrip_and_hotkeys(void)
     cfg->player_strafe_speed_scale = 1.2;
     cfg->triggerbot_burst = 3;
     cfg->triggerbot_burst_gap_ms = 160;
+    cfg->chams_enabled = TRUE;
+    cfg->chams_color = 2;
+    cfg->chams_through_walls = FALSE;
+    cfg->shoot_through_walls = TRUE;
+    cfg->guide_enabled = TRUE;
+    g_free(cfg->guide_title);
+    cfg->guide_title = g_strdup("Guide title");
+    g_free(cfg->guide_text);
+    cfg->guide_text = g_strdup("Line A|Line B");
+    cfg->guide_status = TRUE;
+    cfg->guide_autoshot_ms = 500;
     cfg->camera_fov = 100.0;
     cfg->camera_third_person = TRUE;
     cfg->camera_third_person_range = 230.0;
@@ -384,6 +424,17 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_nonnull(strstr(text, "player_strafe_speed_scale=1.20"));
     g_assert_nonnull(strstr(text, "triggerbot_burst=3"));
     g_assert_nonnull(strstr(text, "triggerbot_burst_gap_ms=160"));
+    g_assert_nonnull(strstr(text, "[chams]"));
+    g_assert_nonnull(strstr(text, "chams_enabled=1"));
+    g_assert_nonnull(strstr(text, "chams_color=2"));
+    g_assert_nonnull(strstr(text, "chams_through_walls=0"));
+    g_assert_nonnull(strstr(text, "shoot_through_walls=1"));
+    g_assert_nonnull(strstr(text, "[guide]"));
+    g_assert_nonnull(strstr(text, "guide_enabled=1"));
+    g_assert_nonnull(strstr(text, "guide_title=Guide title"));
+    g_assert_nonnull(strstr(text, "guide_text=Line A|Line B"));
+    g_assert_nonnull(strstr(text, "guide_status=1"));
+    g_assert_nonnull(strstr(text, "guide_autoshot_ms=500"));
     g_assert_nonnull(strstr(text, "[camera]"));
     g_assert_nonnull(strstr(text, "camera_fov=100.0"));
     g_assert_nonnull(strstr(text, "camera_third_person=1"));
@@ -432,6 +483,15 @@ static void test_config_roundtrip_and_hotkeys(void)
     g_assert_cmpfloat_with_epsilon(parsed->player_strafe_speed_scale, 1.2, 0.001);
     g_assert_cmpint(parsed->triggerbot_burst, ==, 3);
     g_assert_cmpint(parsed->triggerbot_burst_gap_ms, ==, 160);
+    g_assert_true(parsed->chams_enabled);
+    g_assert_cmpint(parsed->chams_color, ==, 2);
+    g_assert_false(parsed->chams_through_walls);
+    g_assert_true(parsed->shoot_through_walls);
+    g_assert_true(parsed->guide_enabled);
+    g_assert_cmpstr(parsed->guide_title, ==, "Guide title");
+    g_assert_cmpstr(parsed->guide_text, ==, "Line A|Line B");
+    g_assert_true(parsed->guide_status);
+    g_assert_cmpint(parsed->guide_autoshot_ms, ==, 500);
     g_assert_cmpfloat_with_epsilon(parsed->camera_fov, 100.0, 0.001);
     g_assert_true(parsed->camera_third_person);
     g_assert_cmpfloat_with_epsilon(parsed->camera_third_person_range, 230.0, 0.001);

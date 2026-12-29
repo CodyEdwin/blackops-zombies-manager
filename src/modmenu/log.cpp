@@ -79,9 +79,11 @@ void write(const char *level, const char *fmt, ...)
     char line[2304];
     SYSTEMTIME st;
     GetLocalTime(&st);
-    snprintf(line, sizeof(line), "[%04d-%02d-%02d %02d:%02d:%02d] [%s] %s",
+    /* Milliseconds included so timing-sensitive features (triggerbot bursts,
+     * aimbot) can be verified straight from the log. */
+    snprintf(line, sizeof(line), "[%04d-%02d-%02d %02d:%02d:%02d.%03d] [%s] %s",
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
-             level != nullptr ? level : "INFO", message);
+             (int)st.wMilliseconds, level != nullptr ? level : "INFO", message);
 
     std::lock_guard<std::mutex> lock(g_mutex);
     ensure_open_locked();

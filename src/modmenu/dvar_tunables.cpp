@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -54,6 +55,11 @@ bool value_ok(const char *name, int type, int32_t iv, float fv)
     if (std::strcmp(name, "cg_thirdPerson") == 0) {
         return type == 5 && iv >= 0 && iv <= 10;
     }
+    if (std::strcmp(name, "penetrationCount") == 0 ||
+        std::strcmp(name, "penetrationCount_allies") == 0 ||
+        std::strcmp(name, "penetrationCount_axis") == 0) {
+        return type == 5 && iv >= 0 && iv <= 100000;
+    }
     if (type != 1 || !std::isfinite(fv)) {
         return false;
     }
@@ -86,6 +92,16 @@ double clampd(double v, double lo, double hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+/* Scan pause deadline shared by pause_scan() and the scanner: while it is in
+ * the future the worker sleeps between attempts and aborts an in-progress
+ * scan early. */
+std::atomic<unsigned long> g_scan_pause_until{0};
+
+bool scan_paused()
+{
+    return (long)(g_scan_pause_until.load(std::memory_order_acquire) - GetTickCount()) > 0;
+}
+
 /* One pass over committed writable memory looking for pointers to any of the
  * still-missing dvar name strings. A candidate struct is accepted only when
  * every field validates; the first valid match fills the slot. */
@@ -96,6 +112,11 @@ void scan_memory(const TuneDef *defs, int count, const uintptr_t *name_vas,
     GetSystemInfo(&si);
     uintptr_t cursor = (uintptr_t)si.lpMinimumApplicationAddress;
     const uintptr_t limit = (uintptr_t)si.lpMaximumApplicationAddress;
+    /* Copy through ReadProcessMemory on the current process: if the game
+     * thread frees or remaps memory while we scan (common during map load),
+     * RPM fails cleanly instead of raising an access violation. */
+    std::vector<unsigned char> buffer;
+    buffer.resize(64 * 1024);
     while (cursor < limit) {
         MEMORY_BASIC_INFORMATION mbi;
         if (VirtualQuery((LPCVOID)cursor, &mbi, sizeof(mbi)) == 0) {
@@ -108,49 +129,67 @@ void scan_memory(const TuneDef *defs, int count, const uintptr_t *name_vas,
                                        PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
         if (mbi.State == MEM_COMMIT && writable && (prot & PAGE_GUARD) == 0 &&
             mbi.RegionSize >= 4 && mbi.RegionSize <= 0x20000000u) {
-            const uint32_t *p = reinterpret_cast<const uint32_t *>(base);
-            const size_t dwords = (size_t)mbi.RegionSize / 4;
-            for (size_t k = 0; k < dwords; ++k) {
-                const uint32_t v = p[k];
-                if (v < kRdataLo || v >= kRdataHi) {
-                    continue;
+            uintptr_t pos = base;
+            size_t remaining = (size_t)mbi.RegionSize;
+            while (remaining >= 4) {
+                if (scan_paused()) {
+                    return; /* a map load started: finish later, after the pause */
                 }
-                for (int s = 0; s < count; ++s) {
-                    if (addrs[s] != 0 || name_vas[s] == 0 || (uintptr_t)v != name_vas[s]) {
+                const DWORD want = (DWORD)(remaining < buffer.size() ? remaining : buffer.size());
+                SIZE_T got = 0;
+                if (!ReadProcessMemory(GetCurrentProcess(), (LPCVOID)pos, buffer.data(),
+                                       want, &got) || got < 4) {
+                    break; /* region changed under us; skip the rest */
+                }
+                const size_t dwords = (size_t)got / 4;
+                const uint32_t *p = reinterpret_cast<const uint32_t *>(buffer.data());
+                for (size_t k = 0; k < dwords; ++k) {
+                    const uint32_t v = p[k];
+                    if (v < kRdataLo || v >= kRdataHi) {
                         continue;
                     }
-                    const uintptr_t cand = base + k * 4;
-                    uint32_t defstr = 0, hash = 0, flags = 0, type = 0, pad = 0;
-                    if (!mem::read(cand + 4, defstr) || !mem::read(cand + 8, hash) ||
-                        !mem::read(cand + 0xC, flags) || !mem::read(cand + 0x10, type) ||
-                        !mem::read(cand + 0x14, pad)) {
-                        continue;
-                    }
-                    (void)flags;
-                    /* +0x14 is a flag byte (seen changing 0 -> 1 on some dvars
-                     * after the engine touches them, e.g. cg_fov), so only
-                     * require the upper three bytes to stay zero. */
-                    if ((int)type != defs[s].type || (pad & 0xFFFFFF00u) != 0 ||
-                        hash == 0 || !module_range(defstr)) {
-                        continue;
-                    }
-                    if (defs[s].type == 1) {
-                        float fv = 0.0f;
-                        if (!mem::read(cand + 0x18, fv) ||
-                            !value_ok(defs[s].name, 1, 0, fv)) {
+                    for (int s = 0; s < count; ++s) {
+                        if (addrs[s] != 0 || name_vas[s] == 0 || (uintptr_t)v != name_vas[s]) {
                             continue;
                         }
-                        addrs[s] = cand;
-                        base_f[s] = fv;
-                    } else {
-                        int32_t iv = 0;
-                        if (!mem::read(cand + 0x18, iv) ||
-                            !value_ok(defs[s].name, defs[s].type, iv, 0.0f)) {
+                        const uintptr_t cand = pos + k * 4;
+                        uint32_t defstr = 0, hash = 0, flags = 0, type = 0, pad = 0;
+                        if (!mem::read(cand + 4, defstr) || !mem::read(cand + 8, hash) ||
+                            !mem::read(cand + 0xC, flags) || !mem::read(cand + 0x10, type) ||
+                            !mem::read(cand + 0x14, pad)) {
                             continue;
                         }
-                        addrs[s] = cand;
-                        base_i[s] = (int)iv;
+                        (void)flags;
+                        /* +0x14 is a flag byte (seen changing 0 -> 1 on some dvars
+                         * after the engine touches them, e.g. cg_fov), so only
+                         * require the upper three bytes to stay zero. */
+                        if ((int)type != defs[s].type || (pad & 0xFFFFFF00u) != 0 ||
+                            hash == 0 || !module_range(defstr)) {
+                            continue;
+                        }
+                        if (defs[s].type == 1) {
+                            float fv = 0.0f;
+                            if (!mem::read(cand + 0x18, fv) ||
+                                !value_ok(defs[s].name, 1, 0, fv)) {
+                                continue;
+                            }
+                            addrs[s] = cand;
+                            base_f[s] = fv;
+                        } else {
+                            int32_t iv = 0;
+                            if (!mem::read(cand + 0x18, iv) ||
+                                !value_ok(defs[s].name, defs[s].type, iv, 0.0f)) {
+                                continue;
+                            }
+                            addrs[s] = cand;
+                            base_i[s] = (int)iv;
+                        }
+                        break;
                     }
+                }
+                pos += dwords * 4;
+                remaining -= dwords * 4;
+                if (got < want) {
                     break;
                 }
             }
@@ -163,6 +202,22 @@ void scan_memory(const TuneDef *defs, int count, const uintptr_t *name_vas,
 }
 
 } /* namespace */
+
+void DvarTunables::pause_scan(unsigned long ms)
+{
+    const unsigned long target = GetTickCount() + ms;
+    unsigned long cur = g_scan_pause_until.load(std::memory_order_acquire);
+    while (target > cur &&
+           !g_scan_pause_until.compare_exchange_weak(cur, target, std::memory_order_acq_rel)) {
+    }
+}
+
+void DvarTunables::start_resolving()
+{
+    if (!resolved_.load(std::memory_order_acquire)) {
+        ensure_resolving();
+    }
+}
 
 void DvarTunables::ensure_resolving()
 {
@@ -204,6 +259,9 @@ void DvarTunables::resolve_loop()
         { "cg_fov", 1, kCgFov },
         { "cg_thirdPerson", 5, kThirdPerson },
         { "cg_thirdPersonRange", 1, kThirdPersonRange },
+        { "penetrationCount", 5, kPenCount },
+        { "penetrationCount_allies", 5, kPenCountAllies },
+        { "penetrationCount_axis", 5, kPenCountAxis },
         { "r_fog", 0, kRFog },
     };
 
@@ -214,6 +272,11 @@ void DvarTunables::resolve_loop()
     int last_pending_log = -1000;
 
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        /* 0. Back off while a map load is tearing down / rebuilding the level. */
+        while (scan_paused()) {
+            Sleep(100);
+        }
+
         /* 1. Locate each missing dvar name string inside the main module. */
         for (int s = 0; s < kSlotCount; ++s) {
             if (name_vas[s] != 0 || addrs[s] != 0) {
@@ -264,12 +327,13 @@ void DvarTunables::resolve_loop()
             resolved_.store(true, std::memory_order_release);
             ZM_LOG_INFO("Tunables: dvars resolved (speed=%d melee=%.1f/%.1f bayonet=%.1f "
                         "fall=%.0f/%.0f kick=%.2f sprint=%.2f back=%.2f strafe=%.2f "
-                        "fov=%.0f tp=%d/%.0f fog=%d)",
+                        "fov=%.0f tp=%d/%.0f pen=%d/%d/%d fog=%d)",
                         base_i[kSpeed], base_f[kMeleeRange], base_f[kMeleeWidth],
                         base_f[kBayonetRange], base_f[kFallMin], base_f[kFallMax],
                         base_f[kViewKick], base_f[kSprintSpeed], base_f[kBackSpeed],
                         base_f[kStrafeSpeed], base_f[kCgFov], base_i[kThirdPerson],
-                        base_f[kThirdPersonRange], base_i[kRFog]);
+                        base_f[kThirdPersonRange], base_i[kPenCount], base_i[kPenCountAllies],
+                        base_i[kPenCountAxis], base_i[kRFog]);
             return;
         }
         /* Log the pending list on the first attempt and roughly every 30 s. */
@@ -281,6 +345,73 @@ void DvarTunables::resolve_loop()
     }
     ZM_LOG_WARN("Tunables: dvars still missing after %d attempts; tunables stay inactive",
                 kMaxAttempts);
+}
+
+int DvarTunables::live_int(const char *name) const
+{
+    if (!resolved_.load(std::memory_order_acquire) || name == nullptr) {
+        return -9999;
+    }
+    int slot = -1;
+    if (std::strcmp(name, "g_speed") == 0) slot = kSpeed;
+    else if (std::strcmp(name, "player_sprintUnlimited") == 0) slot = kSprintUnlimited;
+    else if (std::strcmp(name, "anim_disableWeaponSway") == 0) slot = kWeaponSway;
+    else if (std::strcmp(name, "cg_thirdPerson") == 0) slot = kThirdPerson;
+    else if (std::strcmp(name, "penetrationCount") == 0) slot = kPenCount;
+    else if (std::strcmp(name, "penetrationCount_allies") == 0) slot = kPenCountAllies;
+    else if (std::strcmp(name, "penetrationCount_axis") == 0) slot = kPenCountAxis;
+    else if (std::strcmp(name, "r_fog") == 0) slot = kRFog;
+    if (slot < 0 || !slot_ok(slot)) {
+        return -9999;
+    }
+    int32_t v = 0;
+    if (!mem::read(addrs_[slot] + 0x18, v)) {
+        return -9999;
+    }
+    return (int)v;
+}
+
+std::string DvarTunables::live_values() const
+{
+    if (!resolved_.load(std::memory_order_acquire)) {
+        return "unresolved";
+    }
+    static const char *const kNames[kSlotCount] = {
+        "g_speed", "player_sprintUnlimited", "player_meleeRange", "player_bayonetRange",
+        "player_meleeWidth", "bg_fallDamageMinHeight", "bg_fallDamageMaxHeight",
+        "bg_viewKickScale", "anim_disableWeaponSway", "player_sprintSpeedScale",
+        "player_backSpeedScale", "player_strafeSpeedScale", "cg_fov", "cg_thirdPerson",
+        "cg_thirdPersonRange", "penetrationCount", "penetrationCount_allies",
+        "penetrationCount_axis", "r_fog"
+    };
+    std::string out;
+    char buf[96];
+    for (int s = 0; s < kSlotCount; ++s) {
+        if (!slot_ok(s)) {
+            continue;
+        }
+        if (s == kSpeed || s == kSprintUnlimited || s == kWeaponSway || s == kThirdPerson ||
+            s == kPenCount || s == kPenCountAllies || s == kPenCountAxis || s == kRFog) {
+            int32_t iv = 0;
+            if (mem::read(addrs_[s] + 0x18, iv)) {
+                snprintf(buf, sizeof(buf), "%s=%d", kNames[s], (int)iv);
+            } else {
+                snprintf(buf, sizeof(buf), "%s=?", kNames[s]);
+            }
+        } else {
+            float fv = 0.0f;
+            if (mem::read(addrs_[s] + 0x18, fv)) {
+                snprintf(buf, sizeof(buf), "%s=%.2f", kNames[s], fv);
+            } else {
+                snprintf(buf, sizeof(buf), "%s=?", kNames[s]);
+            }
+        }
+        if (!out.empty()) {
+            out += " ";
+        }
+        out += buf;
+    }
+    return out;
 }
 
 void DvarTunables::write_float_if_needed(int slot, float target)
@@ -345,7 +476,8 @@ void DvarTunables::apply(const DvarTunableState &state)
                      std::fabs(fov - 65.0) > 0.01 ||
                      std::fabs(state.sprint_speed_scale - 1.5) > 0.001 ||
                      std::fabs(state.back_speed_scale - 0.7) > 0.001 ||
-                     std::fabs(state.strafe_speed_scale - 0.8) > 0.001;
+                     std::fabs(state.strafe_speed_scale - 0.8) > 0.001 ||
+                     state.shoot_through_walls;
     if (!resolved_.load(std::memory_order_acquire)) {
         if (any) {
             ensure_resolving(); /* worker thread; never blocks the render thread */
@@ -376,5 +508,12 @@ void DvarTunables::apply(const DvarTunableState &state)
     write_int_if_needed(kThirdPerson, state.third_person ? 1 : base_i_[kThirdPerson]);
     write_float_if_needed(kThirdPersonRange,
                           state.third_person ? (float)tp_range : base_f_[kThirdPersonRange]);
+    /* Shoot through walls: raise all three bullet penetration counters to the
+     * engine's registered maximum (5; base captured at resolve time is 0..2).
+     * Writing more than the registered max crashes the bullet loop, so stay at 5. */
+    write_int_if_needed(kPenCount, state.shoot_through_walls ? 5 : base_i_[kPenCount]);
+    write_int_if_needed(kPenCountAllies,
+                        state.shoot_through_walls ? 5 : base_i_[kPenCountAllies]);
+    write_int_if_needed(kPenCountAxis, state.shoot_through_walls ? 5 : base_i_[kPenCountAxis]);
     write_int_if_needed(kRFog, state.no_fog ? 0 : base_i_[kRFog]);
 }

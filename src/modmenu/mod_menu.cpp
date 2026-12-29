@@ -20,6 +20,7 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 #include "aimbot.hpp"
+#include "chams.hpp"
 #include "log.hpp"
 #include "overlay_fonts.hpp"
 #include "zm_actions.h"
@@ -833,7 +834,9 @@ void ModMenu::draw_weapons_tab()
         cfg_.unlimited_ammo = !cfg_.unlimited_ammo;
         config_save_weapons(cfg_);
     }
-
+    /* Shoot Through Walls (penetrationCount = 5) does not work: writing the
+     * penetration dvars succeeds, but bullets still stop at walls even with
+     * penetrating weapons (tested live), so the toggle is not shown. */
     int weapon_count = 0;
     const WeaponOption *weapon_list = Cheats::weapons(weapon_count);
     if (weapon_list == nullptr) {
@@ -1349,6 +1352,27 @@ void ModMenu::draw_esp_tab()
         cfg_.esp_nofog = !cfg_.esp_nofog;
         config_save_vision(cfg_);
     }
+    if (lobby_row(cfg_.chams_enabled ? "Chams (Experimental): ON" : "Chams (Experimental): OFF")) {
+        cfg_.chams_enabled = !cfg_.chams_enabled;
+        config_save_chams(cfg_);
+    }
+    {
+        char label[64];
+        int ci = cfg_.chams_color;
+        if (ci < 0 || ci >= chams::color_count()) {
+            ci = 0;
+        }
+        snprintf(label, sizeof(label), "Chams Color: %s", chams::color_name(ci));
+        if (lobby_row(label)) {
+            cfg_.chams_color = (ci + 1) % chams::color_count();
+            config_save_chams(cfg_);
+        }
+    }
+    if (lobby_row(cfg_.chams_through_walls ? "Chams Through Walls: ON"
+                                           : "Chams Through Walls: OFF")) {
+        cfg_.chams_through_walls = !cfg_.chams_through_walls;
+        config_save_chams(cfg_);
+    }
 
     ImGui::PushFont(overlay::fonts().small);
     ImGui::Indent(kFormPad * s);
@@ -1356,7 +1380,8 @@ void ModMenu::draw_esp_tab()
     note("Draws red target boxes, names, health text + bars, distance, optional "
          "snaplines, a top-right radar of nearby zombies, an optional custom "
          "crosshair and the aimbot FOV ring. Works while playing and with the "
-         "lobby open.");
+         "lobby open. Chams recolours learned character models through the "
+         "D3D9 draw hook (independent of ESP).");
     ImGui::TextUnformatted("Max ESP distance");
     float esp_m = (float)cfg_.esp_max_distance * 0.0254f;
     ImGui::SetNextItemWidth(form_avail());
