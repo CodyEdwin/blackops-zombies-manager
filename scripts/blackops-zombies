@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# blackops-zombies - minimal game starter for the in-game mod.
+#
+# Starts Call of Duty: Black Ops under Wine (booting to the main menu) and
+# injects the mod DLL, then exits. Everything after that is handled by the
+# mod itself: the in-game "BLACK OPS ZOMBIES" lobby replaces the stock
+# frontend, launches maps and hosts the mod menu. No map is passed here.
+set -u
+exec "${HOME}/.local/bin/zombies-manager" --no-gui --menu "$@"

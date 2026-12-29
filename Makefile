@@ -101,7 +101,9 @@ MODMENU_SRCS := \
     src/modmenu/memory_cheats.cpp \
     src/modmenu/dvar_tunables.cpp \
     src/modmenu/jump_boost.cpp \
-    src/modmenu/chams.cpp
+    src/modmenu/chams.cpp \
+    src/modmenu/lobby.cpp \
+    src/modmenu/game_modes.cpp
 MODMENU_OBJS := $(patsubst src/modmenu/%.cpp,$(OBJ)/modmenu/%.o,$(MODMENU_SRCS))
 MODMENU_RES_OBJ := $(OBJ)/modmenu/modmenu_res.o
 
@@ -119,15 +121,22 @@ IMGUI_OBJS := $(patsubst third_party/imgui/%.cpp,$(OBJ)/imgui/%.o,$(IMGUI_SRCS))
 # Phony targets
 # --------------------------------------------------------------------------
 
-.PHONY: all manager injector modmenu test clean dirs
+.PHONY: all manager injector modmenu zmtool test clean dirs
 
-all: manager injector modmenu
+all: manager injector modmenu zmtool
 
 manager: $(BIN)/zombies-manager $(BIN)/blackops-zombies-manager.svg
 
 injector: $(BIN)/injector.exe
 
 modmenu: $(BIN)/zombies_modmenu.dll
+
+# Unofficial modding CLI (mode scaffolding/validation + FastFile header info).
+zmtool: $(BIN)/zmtool
+
+$(BIN)/zmtool: tools/zmtool/zmtool.c | dirs
+	$(CC) -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Wpedantic -Wshadow -Wformat=2 \
+	    -Wstrict-prototypes -Wmissing-prototypes $< -o $@ -lz
 
 test: $(BIN)/test_manager_core
 	$(BIN)/test_manager_core

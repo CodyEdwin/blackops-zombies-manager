@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Black Ops Zombies
+GenericName=Zombies Game
+Comment=Start Call of Duty: Black Ops straight into the in-game BLACK OPS ZOMBIES menu
+Exec=@EXEC@
+Icon=blackops-zombies-manager
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=Call of Duty;Black Ops;Zombies;Wine;Mod;
+StartupNotify=true

@@ -111,6 +111,20 @@ anti-cheat.
     `DrawIndexedPrimitive` hook. Detection is still unreliable (can colour
     world props such as carpet strips and railings) and it is shipped off by
     default; see `docs/offset-research.md` for details and next steps.
+  - **In-game BLACK OPS ZOMBIES lobby** (v0.7.0): launched without a map
+    (`blackops-zombies` starter), the mod replaces the stock frontend with
+    its own full-screen Zombies menu — 11 maps, mode selector, PLAY /
+    CHEAT MENU / QUIT, keyboard + mouse. It returns automatically when the
+    game goes back to the frontend.
+  - **Game modes** (v0.7.0): `mode.ini` files in
+    `~/.config/blackops-zombies-manager/modes/<id>/` add modes to the lobby
+    selector (rules: damage/health multipliers, hunger, kill heal, weapon
+    rewards). Built-ins: Standard Survival, One Shot, Gun Game. Shipped
+    example: **DayZ Survival** (2.5x zombie health, hunger, scavenged random
+    weapons per kill).
+  - **`zmtool` modding CLI** (v0.7.0): scaffold/validate/install modes;
+    FastFile `.ff` inspection, unpack and pack (`ff-info`, `ff-unpack`,
+    `ff-pack`). See `docs/modding.md` for the suite and roadmap.
   - Full feature catalogue with status per item: `docs/feature-plan.md`.
   - **DLC maps**: the installation now carries the full Collection Edition
     data (all zones + IWAD archives), so Ascension, Call of the Dead,

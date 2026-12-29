@@ -4,6 +4,62 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.7.0] - 2026-12-29
+
+### Added — In-game BLACK OPS ZOMBIES lobby, game modes, unofficial modding tools
+
+- **In-game BLACK OPS ZOMBIES lobby**: the mod itself now replaces the stock
+  frontend. The `blackops-zombies` starter only launches the game and injects
+  the DLL (`zombies-manager --no-gui --menu`); everything after that is the
+  mod. The full-screen lobby is styled after the original Zombies menu (ember
+  /amber on near-black, grunge slashes, film grain, scanlines, a big
+  distressed amber ZOMBIES wordmark, slanted amber selection bars) with the
+  mod's own twists (pulsing MODDED LOBBY badge, map "mission card", corner
+  brackets, parallelogram PLAY button).
+  - 11 maps (Kino der Toten, Five, Dead Ops Arcade + all DLC), details panel
+    with description, SQUAD, game-mode selector (LEFT/RIGHT arrows or click),
+    PLAY (Enter / click / double-click a map), CHEAT MENU and QUIT GAME.
+  - Frontend detection via the engine's `mapname` dvar ("frontend" vs map
+    id): the lobby hides when a map starts and comes back automatically when
+    the game returns to the frontend (Game Over / quit to menu). While the
+    lobby is up it owns all input and the stock menu stays idle behind it.
+  - Keyboard and mouse navigation; hover selection waits for real pointer
+    movement so the initial Wine cursor position cannot steal selection.
+- **Data-driven game modes**: `mode.ini` files in
+  `~/.config/blackops-zombies-manager/modes/<id>/` are loaded at startup and
+  appear in the lobby's mode selector.
+  - Keys: `name`, `description`, `player_damage_mult`, `zombie_health_mult`,
+    `hunger_interval_ms`, `hunger_damage`, `kill_heal`, `kill_reward`
+    (`none|next_weapon|random_weapon`), `kill_reward_list`.
+  - Runtime (engine `G_Damage` hook, player health reads/writes, kill counter,
+    console `give`): player damage and zombie health multipliers, survival
+    hunger ticks, per-kill healing and weapon rewards, on-screen mode status
+    pill (mode name, HP, kills, last weapon).
+  - Built-ins: **Standard Survival**, **One Shot** (damage x100), **Gun Game**
+    (each kill gives the next weapon in the ladder, ending on the Ray Gun).
+  - Shipped example mode: **DayZ Survival** (`modes/dayz-survival/mode.ini`):
+    2.5x zombie health, hunger (-8 HP every 20 s), +18 HP and a random
+    scavenged weapon per kill.
+- **`zmtool` — unofficial modding CLI (C, installed to `~/.local/bin/zmtool`)**:
+  - `init <id>` scaffolds a mode, `check` validates it, `list`, `install`,
+    `remove` manage the modes folder.
+  - FastFile tooling: `ff-info` (header + zlib payload size), `ff-unpack`
+    (inflate a `.ff` to its raw zone payload), `ff-pack` (compress a payload
+    back into a `.ff`). Verified on `zombie_theater.ff`: 48.8 MB `.ff` ->
+    111,197,376-byte payload -> repacked `.ff` whose payload round-trips
+    byte-identical.
+- **Starter**: `blackops-zombies` script + "Black Ops Zombies" desktop entry
+  launch the game into the in-game lobby (no launcher UI, no launcher-side
+  map automation). The GTK manager and `--map` auto launches still work.
+- **Docs**: new `docs/modding.md` (suite overview, `zmtool`, mode format,
+  DayZ example, roadmap: zone payload reader -> GSC tooling -> zone patcher ->
+  map tooling).
+
+### Fixed
+
+- Game mode / lobby: the lobby only appears when the game was started without
+  a map; `--map` launches keep the old auto-map flow.
+
 ## [0.6.1] - 2026-12-29
 
 ### Added — Shoot Through Walls (working)

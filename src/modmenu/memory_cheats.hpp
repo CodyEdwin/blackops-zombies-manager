@@ -54,6 +54,9 @@ extern DamageMultiplier g_zm_damage;
  * stopped by world geometry and applies the bullet damage directly. */
 extern volatile uint32_t g_zm_shot_seq;
 extern volatile uint32_t g_zm_bullet_hit_seq;
+/* Incremented by the G_Damage hook whenever a player hit kills a zombie
+ * (health goes from > 0 to <= 0). Drives game-mode kill rewards. */
+extern volatile uint32_t g_zm_kill_seq;
 
 class MemoryCheats {
 public:
@@ -99,6 +102,10 @@ public:
      * entity was a valid living zombie and the hit was submitted. */
     bool shoot_through_hit(int entity_index, int damage);
     bool shoot_hook_ready() const { return shot_hook_ok_; }
+    /* ---- Game mode helpers (player entity = entity 0) ---- */
+    bool player_health(int &hp, int &max_hp) const;
+    bool heal_player(int amount);
+    bool damage_player(int damage);
     int weaken_zombies();        /* health + max health -> 1 */
     void set_zombie_freeze(bool freeze);
     int apply_zombie_freeze();   /* called each frame while freeze is active */

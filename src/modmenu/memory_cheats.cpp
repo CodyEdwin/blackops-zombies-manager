@@ -14,6 +14,7 @@ AmmoOverride g_zm_ammo = { 0, 0, { 0, 0 } };
 DamageMultiplier g_zm_damage = { 0, 100, { 0, 0 } };
 volatile uint32_t g_zm_shot_seq = 0;
 volatile uint32_t g_zm_bullet_hit_seq = 0;
+volatile uint32_t g_zm_kill_seq = 0;
 
 namespace {
 
@@ -28,6 +29,10 @@ GDamageOrigFn g_damage_orig_fn = nullptr;
 uintptr_t g_zombie_lo = 0;
 uintptr_t g_zombie_hi = 0;
 void *g_player_ent = nullptr;
+
+/* Entity health field (same offset as kEntityHealth further below; declared
+ * here because the G_Damage hook is defined before the constants block). */
+constexpr uint32_t kHookEntityHealth = 0x184;
 
 void __cdecl gdamage_hook(void *targ, void *inflictor, void *attacker, float *dir,
                           float *point, int damage, int flags, int mod, int hitloc,
@@ -69,9 +74,22 @@ void __cdecl gdamage_hook(void *targ, void *inflictor, void *attacker, float *di
             }
         }
     }
+    const uintptr_t victim = (uintptr_t)targ;
+    const bool victim_is_zombie = victim >= g_zombie_lo && victim < g_zombie_hi;
+    int pre_hp = 0;
+    const bool watch_kill =
+        victim_is_zombie && g_player_ent != nullptr && attacker == g_player_ent && damage > 0 &&
+        damage <= 50000000 && mem::read(victim + kHookEntityHealth, pre_hp) && pre_hp > 0;
     if (g_damage_orig_fn != nullptr) {
         g_damage_orig_fn(targ, inflictor, attacker, dir, point, damage, flags, mod,
                          hitloc, ps_time, accuracy, extra1, extra2);
+    }
+    /* Kill event for game modes: a player hit dropped a living zombie to 0 HP. */
+    if (watch_kill) {
+        int post_hp = pre_hp;
+        if (mem::read(victim + kHookEntityHealth, post_hp) && post_hp <= 0) {
+            g_zm_kill_seq = g_zm_kill_seq + 1;
+        }
     }
 }
 
@@ -1070,6 +1088,56 @@ bool MemoryCheats::shoot_through_hit(int entity_index, int damage)
      * original function (bypassing our hook) is used so the ghost hit does
      * not count as a "real" hit or get scaled twice. */
     damage_fn(ent, player_entity, player_entity, dir, point, damage, 0, 0, -1, 0, 0, 0, 0);
+    return true;
+}
+
+bool MemoryCheats::player_health(int &hp, int &max_hp) const
+{
+    if (entity_list_ == 0) {
+        return false;
+    }
+    hp = 0;
+    max_hp = 0;
+    if (!mem::read(entity_list_ + kEntityHealth, hp) || !mem::read(entity_list_ + kEntityMaxHealth, max_hp)) {
+        return false;
+    }
+    return true;
+}
+
+bool MemoryCheats::heal_player(int amount)
+{
+    if (entity_list_ == 0 || amount <= 0) {
+        return false;
+    }
+    int hp = 0;
+    int max_hp = 0;
+    if (!player_health(hp, max_hp) || hp <= 0 || max_hp <= 0) {
+        return false;
+    }
+    const int target = hp + amount > max_hp ? max_hp : hp + amount;
+    if (target == hp) {
+        return true;
+    }
+    return mem::write(entity_list_ + kEntityHealth, (int32_t)target);
+}
+
+bool MemoryCheats::damage_player(int damage)
+{
+    if (entity_list_ == 0 || damage <= 0) {
+        return false;
+    }
+    GDamageFn damage_fn = g_damage_orig_fn != nullptr ? g_damage_orig_fn : g_damage_;
+    if (damage_fn == nullptr) {
+        return false;
+    }
+    float feet[3] = { 0.0f, 0.0f, 0.0f };
+    std::memcpy(feet, reinterpret_cast<const void *>(entity_list_ + kEntityPos1), sizeof(feet));
+    float point[3] = { feet[0], feet[1], feet[2] + 48.0f };
+    float dir[3] = { 0.0f, 0.0f, -1.0f };
+    /* World/self damage (attackers null) so it is not credited to the player
+     * and does not trip the kill/damage counters. */
+    damage_fn(reinterpret_cast<void *>(entity_list_), nullptr, nullptr, dir, point, damage, 0, 0,
+              -1, 0, 0, 0, 0);
     return true;
 }
 

@@ -74,6 +74,9 @@ public:
     int alive_zombie_max_health() const { return memory_.alive_zombie_max_health(); }
     int kill_all_zombies() { return memory_.kill_all_zombies(); }
     int weaken_zombies() { return memory_.weaken_zombies(); }
+    bool player_health(int &hp, int &max_hp) const { return memory_.player_health(hp, max_hp); }
+    bool heal_player(int amount) { return memory_.heal_player(amount); }
+    bool damage_player(int damage) { return memory_.damage_player(damage); }
     bool shoot_hook_ready() const { return memory_.shoot_hook_ready(); }
     bool shoot_through_hit(int entity_index, int damage)
     {

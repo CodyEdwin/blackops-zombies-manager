@@ -21,18 +21,23 @@
 #include "esp.hpp"
 #include "font_resources.h"
 #include "game_bridge.hpp"
+#include "game_modes.hpp"
 #include "hotkeys.hpp"
+#include "lobby.hpp"
 #include "log.hpp"
+#include "memory.hpp"
 #include "mod_menu.hpp"
 #include "overlay_fonts.hpp"
 #include "world.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <memory>
 #include <string>
+#include <vector>
 
 /* imgui_impl_win32.h intentionally leaves this declaration commented out so
  * it does not pull <windows.h> into every user. Copy it here (matching the
@@ -84,16 +89,136 @@ struct AppState {
     Esp esp;
     std::unique_ptr<Cheats> cheats;
     std::unique_ptr<ModMenu> menu;
+    /* In-game "BLACK OPS ZOMBIES" lobby (used instead of the launcher's
+     * auto-map flow whenever the game was not started straight into a map). */
+    std::unique_ptr<LobbyMenu> lobby;
 
     /* Auto-map state (ZOMBIES_MANAGER_START_MAP from the launcher). */
     std::string auto_map;
     bool auto_done = false;
     int auto_stage = 0;
     DWORD auto_since = 0;
+
+    /* Game mode runtime (rules from the selected game_modes entry). */
+    bool gm_kill_init = false;
+    uint32_t gm_last_kill_seq = 0;
+    int gm_kills = 0;          /* kills in the current map */
+    int gm_reward_index = 0;   /* next rung of a "next_weapon" ladder */
+    DWORD gm_hunger_ms = 0;    /* last hunger tick */
+    std::string gm_map;        /* mapname the runtime counters belong to */
+    std::string gm_weapon;     /* last weapon handed out by a kill reward */
 };
 
 AppState g_app;
 FontSet g_fonts;
+
+/* True while the in-game zombies lobby is on screen and should own input. */
+bool lobby_ui_active()
+{
+    return g_app.lobby != nullptr && g_app.imgui_ready && g_app.lobby->input_active();
+}
+
+/* Resolved once by find_mapname_dvar(): dvar struct of the engine's "mapname"
+ * dvar (type 7 string). Its value is "frontend" while the stock main menu is
+ * up and the map id ("zombie_theater", ...) while a level is running. */
+uintptr_t g_mapname_dvar = 0;
+bool g_mapname_scanned = false;
+
+uintptr_t find_mapname_dvar()
+{
+    if (g_mapname_scanned) {
+        return g_mapname_dvar;
+    }
+    g_mapname_scanned = true;
+    /* Candidate VAs of the "mapname" string literal in the exe .rdata (the
+     * dvar name is one of them; the others are unrelated script strings). */
+    static const uint32_t kNameVas[] = { 0x9AE25C, 0x9A5287, 0x9C3CB3, 0xA04433, 0xA0B9A6 };
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    uintptr_t cursor = (uintptr_t)si.lpMinimumApplicationAddress;
+    const uintptr_t limit = (uintptr_t)si.lpMaximumApplicationAddress;
+    std::vector<unsigned char> buffer(64 * 1024);
+    for (; cursor < limit && g_mapname_dvar == 0; cursor += si.dwAllocationGranularity) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (VirtualQuery((LPCVOID)cursor, &mbi, sizeof(mbi)) == 0) {
+            break;
+        }
+        const uintptr_t base = (uintptr_t)mbi.BaseAddress;
+        const uintptr_t end = base + mbi.RegionSize;
+        const DWORD prot = mbi.Protect;
+        const bool writable =
+            (prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+        if (mbi.State != MEM_COMMIT || !writable || (prot & PAGE_GUARD) != 0) {
+            continue;
+        }
+        for (uintptr_t pos = base; pos + 4 <= end; pos += buffer.size()) {
+            const DWORD want = (DWORD)((end - pos) < buffer.size() ? (end - pos) : buffer.size());
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), (LPCVOID)pos, buffer.data(), want, &got) ||
+                got < 4) {
+                break;
+            }
+            const uint32_t *dw = reinterpret_cast<const uint32_t *>(buffer.data());
+            const size_t count = (size_t)got / 4;
+            for (size_t k = 0; k < count; ++k) {
+                uint32_t target = dw[k];
+                bool is_name = false;
+                for (uint32_t nva : kNameVas) {
+                    if (target == nva) {
+                        is_name = true;
+                        break;
+                    }
+                }
+                if (!is_name) {
+                    continue;
+                }
+                const uintptr_t cand = pos + k * 4;
+                uint32_t defstr = 0, hash = 0, type = 0, pad = 0, sptr = 0;
+                if (mem::read(cand + 4, defstr) && mem::read(cand + 8, hash) &&
+                    mem::read(cand + 0x10, type) && mem::read(cand + 0x14, pad) &&
+                    mem::read(cand + 0x18, sptr) && hash != 0 && type == 7 &&
+                    (pad & 0xFFFFFF00u) == 0 && defstr >= 0x400000u && defstr < 0x8000000u &&
+                    sptr >= 0x10000u) {
+                    char probe[16] = {};
+                    SIZE_T rd = 0;
+                    if (ReadProcessMemory(GetCurrentProcess(), (LPCVOID)sptr, probe, sizeof(probe) - 1,
+                                          &rd) && rd > 0) {
+                        g_mapname_dvar = cand;
+                        ZM_LOG_INFO("Map state: mapname dvar at 0x%08lx",
+                                    (unsigned long)cand);
+                        return g_mapname_dvar;
+                    }
+                }
+            }
+        }
+    }
+    if (g_mapname_dvar == 0) {
+        ZM_LOG_WARN("Map state: mapname dvar not found; lobby keeps manual fallback");
+    }
+    return g_mapname_dvar;
+}
+
+/* Current engine map name ("frontend" in the stock menu, the map id in game). */
+bool read_mapname(std::string &out)
+{
+    out.clear();
+    if (find_mapname_dvar() == 0) {
+        return false;
+    }
+    uint32_t sptr = 0;
+    if (!mem::read(g_mapname_dvar + 0x18, sptr) || sptr < 0x10000u) {
+        return false;
+    }
+    char buf[64] = {};
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), (LPCVOID)(uintptr_t)sptr, buf, sizeof(buf) - 1,
+                           &got) || got == 0) {
+        return false;
+    }
+    buf[got] = '\0';
+    out = buf;
+    return true;
+}
 
 /*
  * Compact in-game perk badges drawn over the bottom-left of the viewport while
@@ -164,10 +289,70 @@ void draw_perk_badges()
  */
 int zombies_on_screen(const WorldState &ws, int *first_index);
 
+/* Small top-centre status pill for active data-driven game modes
+ * ("DAYZ SURVIVAL · HP 92/100 · KILLS 3 · MP5K"). Drawn on the foreground
+ * draw list inside the existing ImGui frame. */
+void draw_mode_hud(const GameModeInfo &gm)
+{
+    if (gm.id == "standard") {
+        return;
+    }
+    ImGuiIO &io = ImGui::GetIO();
+    ImFont *f = overlay::fonts().small;
+    if (f == nullptr) {
+        f = ImGui::GetFont();
+    }
+    if (f == nullptr) {
+        return;
+    }
+    int hp = 0;
+    int mhp = 0;
+    g_app.bridge.player_health(hp, mhp);
+    char weapon[64] = {};
+    if (!g_app.gm_weapon.empty()) {
+        int wc = 0;
+        const WeaponOption *wl = Cheats::weapons(wc);
+        const char *label = g_app.gm_weapon.c_str();
+        for (int i = 0; i < wc; ++i) {
+            if (g_app.gm_weapon == wl[i].id) {
+                label = wl[i].label;
+                break;
+            }
+        }
+        std::snprintf(weapon, sizeof(weapon), "  ·  %s", label);
+    }
+    char buf[240];
+    if (mhp > 0) {
+        std::snprintf(buf, sizeof(buf), "%s  ·  HP %d/%d  ·  KILLS %d%s", gm.name.c_str(), hp, mhp,
+                      g_app.gm_kills, weapon);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s  ·  KILLS %d%s", gm.name.c_str(), g_app.gm_kills, weapon);
+    }
+    char ubuf[240];
+    size_t k = 0;
+    for (const char *p = buf; *p != '\0' && k + 1 < sizeof(ubuf); ++p) {
+        ubuf[k++] = (char)std::toupper((unsigned char)*p);
+    }
+    ubuf[k] = '\0';
+    float fs = 16.0f * (io.DisplaySize.y / 900.0f);
+    if (fs < 11.0f) {
+        fs = 11.0f;
+    }
+    const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, ubuf);
+    const ImVec2 pos((io.DisplaySize.x - ts.x) * 0.5f, 10.0f);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(ImVec2(pos.x - 16.0f, pos.y - 5.0f),
+                      ImVec2(pos.x + ts.x + 12.0f, pos.y + ts.y + 5.0f), IM_COL32(12, 9, 7, 205));
+    dl->AddRectFilled(ImVec2(pos.x - 16.0f, pos.y - 5.0f), ImVec2(pos.x - 12.0f, pos.y + ts.y + 5.0f),
+                      IM_COL32(246, 148, 28, 255));
+    dl->AddText(f, fs, pos, IM_COL32(238, 226, 206, 255), ubuf);
+}
+
 bool guide_panel_active()
 {
-    /* Hidden while the lobby is open so the panel never overlaps the menu. */
-    return g_app.cfg.guide_enabled && !g_app.show_menu &&
+    /* Hidden while the mod menu or the BLACK OPS ZOMBIES lobby is on screen
+     * so the panel never overlaps a menu. */
+    return g_app.cfg.guide_enabled && !g_app.show_menu && !lobby_ui_active() &&
            !(g_app.cfg.guide_title.empty() && g_app.cfg.guide_text.empty());
 }
 
@@ -396,6 +581,22 @@ LRESULT CALLBACK overlay_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         g_app.rmb_down = false;
         g_app.v_down = false;
         memset(g_app.key_down, 0, sizeof(g_app.key_down));
+    }
+
+    /* While the BLACK OPS ZOMBIES lobby is on screen the stock frontend is
+     * hidden behind our full-screen menu: every input message goes to ImGui
+     * and nothing reaches the game (no hotkey dispatch, no accidental clicks
+     * on the stock menu underneath). */
+    if (lobby_ui_active()) {
+        if (msg == WM_SETCURSOR) {
+            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            return TRUE;
+        }
+        ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam);
+        if (is_input_message(msg)) {
+            return 0; /* consume press AND release: the game menu must stay idle */
+        }
+        return CallWindowProcW(g_app.old_wndproc, hwnd, msg, wparam, lparam);
     }
 
     /* Hotkey capture gets first refusal on all input. */
@@ -796,6 +997,14 @@ bool ensure_initialized(IDirect3DDevice9 *device, HWND override_window, const RE
     g_app.cheats = std::make_unique<Cheats>(&g_app.bridge);
     g_app.menu = std::make_unique<ModMenu>(*g_app.cheats, g_app.hotkeys, g_app.cfg,
                                            g_app.bridge, &g_app.aimbot);
+    if (g_app.auto_map.empty()) {
+        /* Normal start: the mod's own BLACK OPS ZOMBIES lobby replaces the
+         * stock frontend; no launcher-side map automation is involved. */
+        g_app.lobby = std::make_unique<LobbyMenu>();
+        ZM_LOG_INFO("In-game lobby enabled: BLACK OPS ZOMBIES front end");
+    }
+    /* Data-driven game modes (built-ins + <config dir>/modes/<id>/mode.ini). */
+    game_modes::init(g_app.cfg.path);
     mod_menu_apply_style(g_app.cfg);
 
     SetLastError(0);
@@ -1210,6 +1419,42 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
      * this is reliable under Wine even for very short synthetic taps. */
     auto_start_tick();
 
+    /* In-game lobby state machine (only when the game was NOT started
+     * straight into a map by the launcher). Drives the BLACK OPS ZOMBIES
+     * front end: boot -> lobby -> loading -> in-match -> lobby.
+     * The engine's "mapname" dvar tells frontend ("frontend") from a running
+     * map (map id such as "zombie_theater"). */
+    std::string cur_mapname;
+    bool cur_mapname_ok = false;
+    if (g_app.lobby != nullptr) {
+        cur_mapname_ok = read_mapname(cur_mapname);
+        static std::string last_mapname = "?";
+        if (cur_mapname_ok && cur_mapname != last_mapname) {
+            last_mapname = cur_mapname;
+            ZM_LOG_INFO("Map state: mapname='%s'", cur_mapname.c_str());
+        }
+        bool in_game = false;
+        if (cur_mapname_ok) {
+            in_game = !cur_mapname.empty() && cur_mapname != "frontend";
+        } else {
+            /* Fallback if the dvar could not be resolved: cl_ingame boolean. */
+            uintptr_t dv = 0;
+            int v = 0;
+            if (mem::read((uintptr_t)0x2910158, dv) && dv > 0x10000u &&
+                mem::read(dv + 0x18, v)) {
+                in_game = v != 0;
+            }
+        }
+        g_app.lobby->update(g_app.bridge, in_game);
+    }
+    const bool lobby_on = lobby_ui_active();
+    const bool ui_block = g_app.show_menu || lobby_on;
+    /* Active game mode: the lobby selection, or Standard for launcher-driven
+     * map starts (where the lobby is not used). */
+    const GameModeInfo &gm = g_app.lobby != nullptr ? game_modes::at(g_app.lobby->mode())
+                                                    : game_modes::at(0);
+    const bool gm_standard = (gm.id == "standard");
+
     /* Fullbright is applied through the console bridge whenever the config
      * value changes. No-fog, camera FOV / third person, fall damage, sprint,
      * melee range/width, recoil and weapon sway are written directly to their
@@ -1229,8 +1474,9 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         }
     }
 
-    /* ADS + knife gesture toggles the modded-lobby overlay. */
-    if (g_app.imgui_ready && !g_app.hotkeys.capturing()) {
+    /* ADS + knife gesture toggles the modded-lobby overlay (gameplay only;
+     * the in-game zombies lobby owns input in the frontend). */
+    if (g_app.imgui_ready && !g_app.hotkeys.capturing() && !lobby_on) {
         bool gesture = detect_toggle_gesture();
         if (gesture && !g_app.prev_toggle_gesture) {
             g_app.show_menu = !g_app.show_menu;
@@ -1241,20 +1487,20 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     }
 
     /* Chams state is consumed by the D3D9 DrawIndexedPrimitive hook. Learning
-     * only runs during live gameplay with zombies present and the menu closed,
+     * only runs during live gameplay with zombies present and no menu open,
      * so frontend / loading / pause screens cannot teach it prop textures. */
     chams::configure(g_app.cfg.chams_enabled, g_app.cfg.chams_color,
                      g_app.cfg.chams_through_walls);
     {
         const WorldState &ws_chams = g_app.world.state();
-        chams::set_gameplay(ws_chams.valid && !ws_chams.zombies.empty() && !g_app.show_menu);
+        chams::set_gameplay(ws_chams.valid && !ws_chams.zombies.empty() && !ui_block);
     }
 
     /* Refresh the live camera/entity snapshot and run aim assist every frame,
      * even while the lobby is closed. The aimbot only writes the shared aim
-     * override while active; it is cleared while the menu is open. */
+     * override while active; it is cleared while a menu is open. */
     g_app.world.update();
-    g_app.aimbot.update(g_app.world.state(), g_app.cfg, g_app.show_menu, g_app.rmb_down);
+    g_app.aimbot.update(g_app.world.state(), g_app.cfg, ui_block, g_app.rmb_down);
 
     /* Per-frame input/camera trace for diagnostics (also useful when the user
      * reports flicker between snapshots). */
@@ -1305,24 +1551,95 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
     g_app.bridge.apply_dvar_tunables(tunables);
     g_app.bridge.jump_boost().apply(g_app.cfg.player_super_jump ? g_app.cfg.player_jump_mult
                                                                 : 1.0);
-    double damage_mult = g_app.cfg.zombie_damage_multiplier;
+    double damage_mult = g_app.cfg.zombie_damage_multiplier * gm.player_damage_mult;
+    if (damage_mult > 100000.0) {
+        damage_mult = 100000.0;
+    }
     if (g_app.cheats && g_app.cheats->instakill_active() && damage_mult < 100.0) {
         damage_mult = 100.0; /* Insta-Kill power-up window */
     }
     g_app.bridge.set_damage_multiplier(damage_mult);
-    g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier);
+    g_app.bridge.apply_zombie_health_multiplier(g_app.cfg.zombie_health_multiplier *
+                                                gm.zombie_health_mult);
     if (g_app.cheats && g_app.cheats->freeze_zombies_on) {
         g_app.bridge.apply_zombie_freeze();
     }
     if (g_app.cheats) {
         g_app.cheats->tick_finish_round();
-        g_app.cheats->tick_triggerbot(g_app.world.state(), g_app.cfg, g_app.show_menu);
-        g_app.cheats->tick_shoot_through_walls(g_app.world.state(), g_app.cfg,
-                                               g_app.show_menu);
+        g_app.cheats->tick_triggerbot(g_app.world.state(), g_app.cfg, ui_block);
+        g_app.cheats->tick_shoot_through_walls(g_app.world.state(), g_app.cfg, ui_block);
+    }
+
+    /* ---------------- Game mode runtime (game_modes.cpp) ---------------- */
+    {
+        const DWORD now_ms = GetTickCount();
+        const uint32_t kill_seq = g_zm_kill_seq;
+        if (!g_app.gm_kill_init) {
+            g_app.gm_kill_init = true;
+            g_app.gm_last_kill_seq = kill_seq;
+        }
+        const uint32_t new_kills = kill_seq - g_app.gm_last_kill_seq;
+        g_app.gm_last_kill_seq = kill_seq;
+
+        int php = 0;
+        int pmax = 0;
+        const bool have_hp = g_app.bridge.player_health(php, pmax);
+        const bool mode_active = g_app.lobby != nullptr && g_app.world.state().valid &&
+                                 !ui_block && (!have_hp || php > 0);
+        if (mode_active && cur_mapname_ok && g_app.gm_map != cur_mapname) {
+            g_app.gm_map = cur_mapname;
+            g_app.gm_kills = 0;
+            g_app.gm_reward_index = 0;
+            g_app.gm_hunger_ms = 0;
+            g_app.gm_weapon.clear();
+            ZM_LOG_INFO("Game mode: '%s' (%s) active on map '%s'", gm.name.c_str(), gm.id.c_str(),
+                        cur_mapname.c_str());
+        }
+        if (mode_active) {
+            uint32_t kills_left = new_kills;
+            while (kills_left > 0) {
+                kills_left--;
+                g_app.gm_kills++;
+                if (gm.kill_heal > 0) {
+                    g_app.bridge.heal_player(gm.kill_heal);
+                }
+                if (!gm.kill_reward_list.empty() && gm.kill_reward != "none") {
+                    size_t idx = 0;
+                    const size_t n = gm.kill_reward_list.size();
+                    if (gm.kill_reward == "next_weapon") {
+                        idx = (size_t)(g_app.gm_reward_index % (int)n);
+                        g_app.gm_reward_index++;
+                    } else {
+                        /* random_weapon: deterministic mix of kill count + time */
+                        idx = (size_t)(((uint32_t)g_app.gm_kills * 2654435761u + now_ms) % (uint32_t)n);
+                    }
+                    const std::string &wid = gm.kill_reward_list[idx];
+                    ActionResult r = g_app.bridge.execute_console("give " + wid);
+                    if (r.ok) {
+                        g_app.gm_weapon = wid;
+                        ZM_LOG_INFO("Game mode '%s': kill #%d -> give %s", gm.id.c_str(),
+                                    g_app.gm_kills, wid.c_str());
+                    }
+                }
+            }
+            if (gm.hunger_interval_ms > 0 && gm.hunger_damage > 0) {
+                if (g_app.gm_hunger_ms == 0) {
+                    g_app.gm_hunger_ms = now_ms;
+                } else if (now_ms - g_app.gm_hunger_ms >= (DWORD)gm.hunger_interval_ms) {
+                    g_app.gm_hunger_ms = now_ms;
+                    g_app.bridge.damage_player(gm.hunger_damage);
+                    int hp = 0;
+                    int mhp = 0;
+                    g_app.bridge.player_health(hp, mhp);
+                    ZM_LOG_INFO("Game mode '%s': hunger -%d hp (player %d/%d)", gm.id.c_str(),
+                                gm.hunger_damage, hp, mhp);
+                }
+            }
+        }
     }
 
     static bool logged_first_frame = false;
-    if (g_app.show_menu) {
+    if (g_app.show_menu && !lobby_on) {
         if (!g_app.menu_pause_sent) {
             /* Pause the single-player simulation while the overlay is open so
              * the cursor/controller can be used freely and zombies do not
@@ -1335,24 +1652,24 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
             ZM_LOG_INFO("Menu opened: pause command %s", r.ok ? "submitted" : "failed");
             g_app.menu_pause_sent = r.ok;
         }
-    } else if (g_app.menu_pause_sent) {
+    } else if (!lobby_on && g_app.menu_pause_sent) {
         /* Toggle pause again to resume the match when the menu closes. */
         ActionResult r = g_app.bridge.execute_console("pause", false);
         ZM_LOG_INFO("Menu closed: resume command %s", r.ok ? "submitted" : "failed");
         g_app.menu_pause_sent = false;
     }
-    update_cursor(g_app.show_menu);
+    update_cursor(ui_block);
 
     /* ESP/HUD visuals, the FOV ring, custom crosshair, radar and perk badges
-     * need ImGui frames even with the lobby closed (no input is routed to
+     * need ImGui frames even with the mod menu closed (no input is routed to
      * ImGui or captured from the game while show_menu is false). */
     const WorldState &world_state = g_app.world.state();
-    const bool esp_visible = world_state.valid &&
+    const bool esp_visible = !ui_block && world_state.valid &&
                              (g_app.cfg.esp_enabled || g_app.cfg.esp_crosshair ||
                               g_app.cfg.esp_radar ||
                               (g_app.cfg.aimbot_enabled && g_app.cfg.esp_fov_circle));
     bool badges_visible = false;
-    if (!g_app.show_menu && g_app.bridge.perks_available()) {
+    if (!ui_block && g_app.bridge.perks_available()) {
         for (int i = 0; i < 8; ++i) {
             if (g_app.bridge.has_perk(i)) {
                 badges_visible = true;
@@ -1361,10 +1678,20 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
         }
     }
     const bool guide_on = guide_panel_active();
-    if (g_app.show_menu || esp_visible || badges_visible || guide_on) {
+    const bool mode_hud = !ui_block && g_app.lobby != nullptr && !gm_standard && world_state.valid;
+    if (lobby_on || g_app.show_menu || esp_visible || badges_visible || guide_on || mode_hud) {
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
+        if (mode_hud) {
+            draw_mode_hud(gm);
+        }
+        bool lobby_open_mod_menu = false;
+        bool lobby_quit = false;
+        if (lobby_on && g_app.lobby) {
+            g_app.lobby->draw(g_app.bridge, g_app.cfg, g_app.show_menu, lobby_open_mod_menu,
+                              lobby_quit);
+        }
         if (esp_visible) {
             g_app.esp.draw(world_state, g_app.cfg);
         }
@@ -1381,9 +1708,20 @@ void on_present(IDirect3DDevice9 *device, const RECT *src, const RECT *dst,
          * EndFrame() alone would leave GetDrawData() null. */
         ImGui::Render();
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-        if (!logged_first_frame && g_app.show_menu) {
+        if (!logged_first_frame && (g_app.show_menu || lobby_on)) {
             logged_first_frame = true;
             ZM_LOG_INFO("First overlay frame rendered successfully");
+        }
+        if (lobby_open_mod_menu) {
+            g_app.show_menu = true;
+            if (g_app.menu) {
+                g_app.menu->on_menu_opened();
+            }
+            ZM_LOG_INFO("Lobby: cheat menu opened");
+        }
+        if (lobby_quit) {
+            ZM_LOG_INFO("Lobby: quit requested");
+            PostQuitMessage(0);
         }
     }
     /* Auto-capture mode (guide_autoshot_ms > 0): save a screenshot + state

@@ -33,16 +33,20 @@ cp build/bin/zombies-manager "$STAGE/bin/zombies-manager"
 cp build/bin/injector.exe "$STAGE/bin/injector.exe"
 cp build/bin/zombies_modmenu.dll "$STAGE/bin/zombies_modmenu.dll"
 cp build/bin/blackops-zombies-manager.svg "$STAGE/bin/blackops-zombies-manager.svg"
-strip --strip-unneeded "$STAGE/bin/zombies-manager" 2>/dev/null || true
+cp build/bin/zmtool "$STAGE/bin/zmtool"
+strip --strip-unneeded "$STAGE/bin/zombies-manager" "$STAGE/bin/zmtool" 2>/dev/null || true
 if command -v i686-w64-mingw32-strip >/dev/null 2>&1; then
     i686-w64-mingw32-strip --strip-all "$STAGE/bin/injector.exe" 2>/dev/null || true
     i686-w64-mingw32-strip --strip-all "$STAGE/bin/zombies_modmenu.dll" 2>/dev/null || true
 fi
 
 cp scripts/install.sh scripts/uninstall.sh "$STAGE/"
-chmod +x "$STAGE/install.sh" "$STAGE/uninstall.sh"
+mkdir -p "$STAGE/scripts"
+cp scripts/blackops-zombies "$STAGE/scripts/blackops-zombies"
+chmod +x "$STAGE/install.sh" "$STAGE/uninstall.sh" "$STAGE/scripts/blackops-zombies"
 cp README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE/"
 cp -r assets "$STAGE/assets"
+cp -r modes "$STAGE/modes"
 mkdir -p "$STAGE/docs"
 cp docs/*.md "$STAGE/docs/"
 if [[ -d docs/images ]]; then
